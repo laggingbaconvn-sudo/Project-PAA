@@ -1,0 +1,2 @@
+Personality folder — edit description.txt to describe this character. This description shows in the picker.
+(folder: New Folder (1))

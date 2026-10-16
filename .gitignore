@@ -1,0 +1,46 @@
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Large AI Model Weights (GGUF, ONNX models > 100MB, PyTorch checkpoints)
+models/*.gguf
+models/*.bin
+models/*.safetensors
+*.gguf
+
+# Audio test outputs & voice recordings
+*.wav
+*.mp3
+data/*.wav
+
+# Environment variables & secrets
+.env
+.env.local
+*.key
+*.token
+
+# Virtual environment
+venv/
+.venv/
+env/
+
+# IDE & OS files
+.vscode/
+.idea/
+*.swp
+Thumbs.db
+[Dd]esktop.ini
+
+# Logs & Backups
+*.log
+launcher-run*.log
+*.bak*
+*.bak-*
+
+
+# Personal conversation sessions
+chats/*.json
+!chats/.gitkeep
+data/clock_state.json
+
