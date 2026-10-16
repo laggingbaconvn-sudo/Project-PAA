@@ -1,7 +1,8 @@
 # Project PPA: Autonomous Personal Companion & Neuromorphic Memory Engine
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+[![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-blue.svg)](https://www.python.org/)
+
 [![Architecture](https://img.shields.io/badge/Architecture-Hierarchical_Graph_Memory-brightgreen.svg)](#architecture)
 
 > **Project PPA** is a next-generation autonomous AI companion architecture designed to move beyond passive, reactive chatbots. By combining a **100M Gatekeeper SLM**, an **8-Axis Recurrent Emotion Engine**, **Graph-based Hierarchical Memory Vaults**, and **Competitive Programming Shortest-Path Optimization**, PPA continuously adapts and deliberately overfits to a single user's unique personality and circadian rhythm.
