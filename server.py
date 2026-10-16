@@ -127,203 +127,80 @@ MS_RESPONSE_FORMAT = {
     },
 }
 
-# ---------------------------------------------------------------- memory-core
+# ---------------------------------------------------------------- MemoryModule
+# Native 4-Vault Neuromorphic Memory (User, Knowledge, Environment, Self)
+from MemoryModule import vault, decay_engine, gatekeeper, graph_optimizer
 
-TDAI_BASE = "http://127.0.0.1:8420"      # memory-core gateway (MemoryCore)
-TDAI_SESSION = "memory-assistant"        # fixed session_key for this app
-TDAI_MAX_FACTS = 8                       # cap on facts injected per turn (protects the 4096 ctx)
-TDAI_MAX_FACT_CHARS = 400                # cap on the length of each fact
-TDAI_LOG = logging.getLogger("tdai")
+MEMORY_LOG = logging.getLogger("memory")
 
 
-def _tdai_post(path, payload, timeout=10):
-    """POST JSON to the memory-core gateway, return the parsed dict. Raises on error."""
-    req = urllib.request.Request(
-        TDAI_BASE + path,
-        data=json.dumps(payload).encode("utf-8"),
-        headers={"Content-Type": "application/json"},
-        method="POST",
-    )
-    with urllib.request.urlopen(req, timeout=timeout) as r:
-        return json.loads(r.read().decode("utf-8", "replace"))
-
-
-def tdai_capture(user_text, assistant_text):
-    """
-    Push one conversation turn into memory-core (L0 + extraction pipeline
-    running in the background). Fire-and-forget: daemon thread + try/except —
-    broken memory must NEVER kill chat. Raw text (NOT wrapped in [HH:MM] —
-    the pipeline attaches timestamps itself).
-    """
+def memory_capture(user_text, assistant_text):
+    """Save memorable facts into Memory/ vaults via Gatekeeper."""
     if STATE.get("private"):
-        return   # newchat-PRIVATE: capture nothing at all
+        return
     def _job():
         try:
-            _tdai_post("/capture", {
-                "user_content": user_text,
-                "assistant_content": assistant_text,
-                "session_key": TDAI_SESSION,
-            }, timeout=10)
+            gatekeeper.evaluate_and_route(user_text, assistant_text)
         except Exception as e:
-            TDAI_LOG.warning("capture failed: %s", e)
+            MEMORY_LOG.warning("memory_capture failed: %s", e)
     threading.Thread(target=_job, daemon=True).start()
 
 
-def tdai_session_end():
-    """Tell the pipeline to flush (l0→l1) for the session — called on /api/reset. Fire-and-forget."""
-    def _job():
-        try:
-            _tdai_post("/session/end", {"session_key": TDAI_SESSION}, timeout=60)
-        except Exception as e:
-            TDAI_LOG.warning("session/end failed: %s", e)
-    threading.Thread(target=_job, daemon=True).start()
+def memory_session_end():
+    """Trigger background graph optimization."""
+    threading.Thread(target=graph_optimizer.run_all_4_phases, daemon=True).start()
 
 
-def tdai_recall(query):
-    """
-    Fetch relevant memory facts for this chat turn. Returns a list of texts
-    (possibly empty). Gateway down / error → silently [] (recall must never
-    kill chat). Sources: /recall (context assembled by the framework) +
-    /search/memories (L1 BM25).
-    """
-    facts = []
-
-    def _push(s):
-        s = re.sub(r"\s+", " ", str(s)).strip()[:TDAI_MAX_FACT_CHARS]
-        if s and s not in facts:
-            facts.append(s)
-
-    # 1) /recall — needs BOTH query and session_key (handleRecall requires both);
-    #    response: {context, strategy, memory_count, code, message}. context is
-    #    a block the framework assembles (persona/scene…) — filter out the
-    #    boilerplate tools guide.
+def memory_recall(query):
+    """Retrieve top relevant memories across 4 vaults."""
     try:
-        resp = _tdai_post("/recall", {"query": query, "session_key": TDAI_SESSION},
-                          timeout=15)
-        if isinstance(resp, dict):
-            ctx = resp.get("context")
-            if isinstance(ctx, str) and ctx.strip():
-                ctx = re.sub(r"<memory-tools-guide>.*?</memory-tools-guide>", "",
-                             ctx, flags=re.S).strip()
-                if ctx:
-                    _push(ctx)
+        return gatekeeper.recall_context(query, limit=6)
     except Exception as e:
-        TDAI_LOG.debug("recall /recall failed: %s", e)
+        MEMORY_LOG.warning("memory_recall failed: %s", e)
+        return []
 
-    # 2) /search/memories — BM25 over the L1 store, returns pre-formatted text:
-    #    "Found N matching memories:" + each entry "- **[type]** …\n  content".
+
+def memory_list_memories(limit=100):
+    """Return memory nodes formatted for the UI."""
     try:
-        resp = _tdai_post("/search/memories", {"query": query, "limit": 5},
-                          timeout=15)
-        if isinstance(resp, dict) and resp.get("total"):
-            text = resp.get("results")
-            if isinstance(text, str):
-                for line in text.splitlines():
-                    s = line.strip()
-                    if not s or s.startswith("Found ") or s.startswith("- **["):
-                        continue        # skip the formatter's header + metadata lines
-                    _push(s)
-    except Exception as e:
-        TDAI_LOG.debug("recall /search/memories failed: %s", e)
-
-    return facts[:TDAI_MAX_FACTS]
-
-
-def tdai_list_memories(limit=100):
-    """
-    List L1 memories via the gateway's management API (/v2/atomic/query — needs
-    Bearer + x-tdai-service-id headers; standalone mode does not check values).
-    The API caps at 100 items/page, so fetch multiple pages if needed. Returns
-    (entries, total, error). READ-ONLY — never writes directly into the
-    gateway's DB.
-    """
-    headers = {"Content-Type": "application/json",
-               "Authorization": "Bearer local",
-               # serviceId "default" = the core's original DB (same store as
-               # /capture) — a different serviceId creates its own separate,
-               # empty DB instance.
-               "x-tdai-service-id": "default"}
-    try:
-        entries, total, offset = [], 0, 0
-        while True:
-            page = max(1, min(limit - offset, 100))
-            req = urllib.request.Request(
-                TDAI_BASE + "/v2/atomic/query",
-                data=json.dumps({"limit": page, "offset": offset}).encode("utf-8"),
-                headers=headers, method="POST",
-            )
-            with urllib.request.urlopen(req, timeout=15) as r:
-                resp = json.loads(r.read().decode("utf-8", "replace"))
-            data = resp.get("data") or {}
-            items = data.get("items") or []
-            total = int(data.get("total") or 0)
-            for it in items:
-                entries.append({
-                    "id": it.get("id") or "",
-                    "text": it.get("content") or "",
-                    "tag": (it.get("type") or "?").upper(),
-                    "status": "active",
-                    "selected_at": it.get("updated_at") or it.get("created_at") or "",
-                })
-            offset += len(items)
-            # got the requested amount, ran out of data, or hit the 1000 safety cap → stop
-            if not items or offset >= min(limit, total) or offset >= 1000:
-                break
-        entries.sort(key=lambda e: e["selected_at"], reverse=True)
-        return entries, total, None
+        nodes = vault.list_all_memories(limit=limit)
+        entries = []
+        for n in nodes:
+            entries.append({
+                "id": n.get("id", ""),
+                "text": n.get("content", ""),
+                "tag": n.get("domain", "usr").upper(),
+                "status": "active",
+                "selected_at": n.get("created_at", ""),
+            })
+        return entries, len(entries), None
     except Exception as e:
         return [], 0, str(e)
 
 
-def tdai_delete_memories(ids):
-    """Delete memories via the gateway (/v2/atomic/delete). Returns (ok, error)."""
+def memory_delete_memories(ids):
+    """Delete memories by IDs."""
     try:
-        req = urllib.request.Request(
-            TDAI_BASE + "/v2/atomic/delete",
-            data=json.dumps({"ids": ids}).encode("utf-8"),
-            headers={"Content-Type": "application/json",
-                     "Authorization": "Bearer local",
-                     # "default" = the core's original DB — same store as /capture
-                     "x-tdai-service-id": "default"},
-            method="POST",
-        )
-        with urllib.request.urlopen(req, timeout=15) as r:
-            resp = json.loads(r.read().decode("utf-8", "replace"))
-        if resp.get("code") not in (0, None):
-            return False, resp.get("message") or "delete failed"
+        for mid in ids:
+            vault.delete_memory(mid)
         return True, None
     except Exception as e:
         return False, str(e)
 
 
 def ensure_memory_core():
-    """
-    Auto-start the TDAI memory-core gateway when it is not running, so a
-    plain `run.bat` gets FULL memory without touching the launcher or a
-    terminal. Spawns Node detached (log -> data/memory-core.log) and waits
-    up to ~30s for /health. Returns True when the gateway is reachable.
-    """
-    try:
-        with urllib.request.urlopen(TDAI_BASE + "/health", timeout=3) as r:
-            return r.status == 200
-    except Exception:
-        pass
-    mc = os.path.join(os.path.dirname(ROOT), "MemoryCore")
-    if not os.path.isdir(os.path.join(mc, "src", "gateway")):
-        return False
-    log = open(os.path.join(DATA_DIR, "memory-core.log"), "ab")
-    flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
-    subprocess.Popen(["node", "--import", "tsx", "src/gateway/server.ts"],
-                     cwd=mc, stdout=log, stderr=subprocess.STDOUT,
-                     creationflags=flags)
-    for _ in range(20):
-        time.sleep(1.5)
-        try:
-            with urllib.request.urlopen(TDAI_BASE + "/health", timeout=3) as r:
-                return r.status == 200
-        except Exception:
-            continue
-    return False
+    """Start background decay engine (replaces old node memory-core)."""
+    decay_engine.start_background()
+    return True
+
+
+# Backward-compatible aliases for web handlers
+tdai_capture = memory_capture
+tdai_session_end = memory_session_end
+tdai_recall = memory_recall
+tdai_list_memories = memory_list_memories
+tdai_delete_memories = memory_delete_memories
+
 
 
 # ------------------------------------------------------------- chat sessions

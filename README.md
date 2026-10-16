@@ -1,4 +1,4 @@
-# Project PPA: Autonomous Personal Companion & Neuromorphic Memory Engine
+# Project PPA: Autonomous Personal Companion & Neuromorphic Memory Engine (WIP, not done yet)
 
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-blue.svg)](https://www.python.org/)
