@@ -62,6 +62,38 @@ class Gatekeeper:
         # External feedback score (Profits: 0.0 to 1.0, default 0.8)
         self.profits: float = 0.8
 
+        # Local Engine for AI Gatekeeper (Qwen 0.5B fine-tuned)
+        self.model_path = os.path.abspath(os.path.join(os.path.dirname(os.path.dirname(__file__)), "models", "gatekeeper-qwen05b-q8_0.gguf"))
+        self._engine = None
+
+
+    def _ensure_engine(self):
+        """Lazily start the local gatekeeper SLM on CPU."""
+        if self._engine is None and os.path.isfile(self.model_path):
+            try:
+                from core.engine import Engine
+                self._engine = Engine(
+                    model_path=self.model_path,
+                    ctx_size=2048,
+                    threads=4,
+                    n_gpu_layers=0,  # Run on CPU: 0MB VRAM usage!
+                )
+                self._engine.start(timeout=30)
+                logger.info("Gatekeeper AI Engine started on CPU (port %d)", self._engine.port)
+            except Exception as e:
+                logger.warning("Failed to start Gatekeeper SLM: %s. Falling back to heuristics.", e)
+                self._engine = None
+        return self._engine
+
+    def stop_engine(self):
+        """Stop local gatekeeper engine process."""
+        if self._engine:
+            try:
+                self._engine.stop()
+            except Exception:
+                pass
+            self._engine = None
+
     def get_chronos_context(self) -> Dict[str, Any]:
         """Read real-world system clock, calendar, and circadian state."""
         now = datetime.now()
@@ -115,10 +147,9 @@ class Gatekeeper:
         self, user_text: str, assistant_text: str = ""
     ) -> Optional[Dict[str, Any]]:
         """
-        Analyze a chat turn to determine if it contains memorable facts,
-        and route to appropriate domain (user, knowledge, environment, self).
+        Analyze a chat turn using the fine-tuned Gatekeeper AI model
+        (with graceful fallback to heuristic rules).
         """
-        # Simple heuristic / extraction pass (replaceable by local SLM inference)
         text = user_text.strip()
         if len(text) < 4:
             return None
@@ -126,9 +157,53 @@ class Gatekeeper:
         chronos = self.get_chronos_context()
         dist = self.compute_behavior_distribution()
 
-        # If NOTHING probability is dominant (>= 60%), hold back from creating speculative memories
+        # If NOTHING probability is dominant (>= 60%), suppress speculative memories
         if dist.get("NOTHING", 0) >= 0.60 and not any(kw in text.lower() for kw in ["nhớ", "ghi nhớ", "tên t", "tôi là", "t thích"]):
             return None
+
+        # 1. Try AI-powered inference via local fine-tuned Qwen 0.5B model
+        eng = self._ensure_engine()
+        if eng:
+            try:
+                system_prompt = (
+                    "You are the Gateway Engine. Analyze the conversation, extract normalized English features, "
+                    "decide the memory domain (user, environment, knowledge, self), or output remember: false."
+                )
+                user_msg = f"[Time: {chronos['date']} {chronos['time']}, {chronos['weekday']}, {chronos['circadian_state']}]\nUser: {text}\nAssistant: {assistant_text or 'Oke bro.'}"
+                prompt = [
+                    {"role": "system", "content": system_prompt},
+                    {"role": "user", "content": user_msg},
+                ]
+                resp = eng.chat(prompt, max_tokens=150, temperature=0.1)
+                data = json.loads(resp.strip())
+
+                if not data.get("remember", False):
+                    # Model judged this as chitchat / noise -> Do not store!
+                    return None
+
+                domain = data.get("domain", "user")
+                if domain not in DOMAINS:
+                    domain = "user"
+
+                features = data.get("features", ["general.note"])
+                summary = data.get("summary", text)
+                characteristic = features[0].replace(".", "_") if features else "note"
+                subpath = domain
+
+                saved = vault.save_memory(
+                    domain=domain,
+                    subpath=subpath,
+                    characteristic=characteristic,
+                    content=summary,
+                    tags=features,
+                    importance=15.0 if domain == "user" else 10.0,
+                    metadata={"chronos": chronos, "ai_classified": True},
+                )
+                logger.info("AI Gatekeeper saved memory node: [%s] domain: %s", saved.get("id"), domain)
+                return saved
+            except Exception as e:
+                logger.warning("AI Gatekeeper inference failed: %s, falling back to heuristics.", e)
+
 
         # Determine domain and characteristic
         lower = text.lower()
