@@ -100,8 +100,9 @@ class MemoryRetriever:
             overlap = len(target_set & node_feats)
             imp = node.get("importance", 10.0)
 
-            # Công thức tính điểm hội tụ
-            score = (overlap * 3.0)
+            # Công thức tính điểm hội tụ kết hợp Vector Similarity
+            vec_sim = indexer.compute_vector_similarity(query_indices, list(node_feats))
+            score = (vec_sim * 8.0) + (overlap * 2.0)
             if imp <= -1000:
                 score += 100.0  # Anchor bất tử luôn được ưu tiên
             else:

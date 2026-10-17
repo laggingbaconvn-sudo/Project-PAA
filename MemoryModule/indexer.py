@@ -11,9 +11,10 @@ Chịu trách nhiệm:
 """
 
 import json
+import math
 import os
 import re
-from typing import Dict, List, Optional, Set, Tuple
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 INDEX_DIR = os.path.join(ROOT_DIR, "data")
@@ -105,6 +106,39 @@ class FeatureIndexRegistry:
         if 0 <= idx < len(self.vocab):
             return self.vocab[idx]
         return None
+
+    def to_sparse_vector(self, feature_indices: List[int]) -> Dict[str, Any]:
+        """Tạo vector đặc tính dạng thưa: gồm danh sách chỉ số, tên concept và trọng số."""
+        unique_indices = sorted(list(set(feature_indices)))
+        concepts = [self.get_concept_name(i) or f"concept_{i}" for i in unique_indices]
+        return {
+            "indices": unique_indices,
+            "concepts": concepts,
+            "weights": [1.0] * len(unique_indices),
+        }
+
+    def to_dense_vector(self, feature_indices: List[int]) -> List[float]:
+        """Tạo vector đặc tính dạng dày (Multi-hot vector) trên không gian từ điển M chiều."""
+        dim = len(self.vocab)
+        vec = [0.0] * dim
+        for idx in feature_indices:
+            if 0 <= idx < dim:
+                vec[idx] = 1.0
+        return vec
+
+    def compute_vector_similarity(self, indices_a: List[int], indices_b: List[int]) -> float:
+        """
+        Tính độ tương đồng Cosine giữa 2 vector đặc tính:
+        Cosine(A, B) = |A ∩ B| / (sqrt(|A|) * sqrt(|B|))
+        """
+        set_a = set(indices_a)
+        set_b = set(indices_b)
+        if not set_a or not set_b:
+            return 0.0
+        intersection = len(set_a & set_b)
+        if intersection == 0:
+            return 0.0
+        return round(intersection / (math.sqrt(len(set_a)) * math.sqrt(len(set_b))), 4)
 
     def register_node(self, node_id: str, feature_indices: List[int]) -> None:
         """Đăng ký ID file vào các nhánh của Inverted Index."""

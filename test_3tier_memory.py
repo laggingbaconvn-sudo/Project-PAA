@@ -103,7 +103,20 @@ class TestThreeTierMemoryArchitecture(unittest.TestCase):
         dup_id = indexer.check_duplicate(indices, "Thích matcha", mock_read)
         self.assertEqual(dup_id, test_node_id)
 
-        # 5. Hủy đăng ký node
+        # 5. Kiểm tra Vector Đặc Tính (Sparse, Dense, Similarity)
+        sparse_vec = indexer.to_sparse_vector(indices)
+        self.assertEqual(sparse_vec["indices"], indices)
+        self.assertEqual(len(sparse_vec["concepts"]), 3)
+
+        dense_vec = indexer.to_dense_vector([0, 1])
+        self.assertEqual(dense_vec[0], 1.0)
+        self.assertEqual(dense_vec[1], 1.0)
+
+        sim = indexer.compute_vector_similarity([0, 1], [0, 1, 2])
+        self.assertGreater(sim, 0.8)
+        print(f"Vector Similarity between [0,1] and [0,1,2]: {sim}")
+
+        # 6. Hủy đăng ký node
         indexer.unregister_node(test_node_id, indices)
         self.assertNotIn(test_node_id, indexer.inverted_index[0])
         print("Tier 2 PASSED!")

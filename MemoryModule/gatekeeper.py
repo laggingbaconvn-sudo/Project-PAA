@@ -216,12 +216,14 @@ class Gatekeeper:
                 logger.info("Reinforced existing memory node: [%s] (no duplicate created)", dup_id)
                 return old_node
 
-        # 5. TẦNG FILE VẬT LÝ: Ghi file phẳng vào thư mục domain
+        # 5. TẦNG FILE VẬT LÝ: Ghi file phẳng vào thư mục domain kèm vector đặc tính
+        feature_vector = indexer.to_sparse_vector(feature_indices)
         importance = 20.0 if "schedule.exam" in "".join(features) else (15.0 if domain == "user" else 10.0)
         saved_node = storage.write_node(
             domain=domain,
             content=summary,
             feature_indices=feature_indices,
+            feature_vector=feature_vector,
             importance=importance,
             metadata={"chronos": chronos, "features_raw": features, "original_user_text": text},
         )

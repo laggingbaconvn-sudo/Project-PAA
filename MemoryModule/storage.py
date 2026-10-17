@@ -101,6 +101,7 @@ class FlatStorageEngine:
         links: Optional[List[str]] = None,
         metadata: Optional[Dict[str, Any]] = None,
         node_id: Optional[str] = None,
+        feature_vector: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         """Ghi một node ký ức phẳng vào ổ cứng."""
         if domain not in DOMAINS:
@@ -116,6 +117,10 @@ class FlatStorageEngine:
             "id": nid,
             "domain": domain,
             "feature_indices": sorted(list(set(feature_indices))),
+            "feature_vector": feature_vector or {
+                "indices": sorted(list(set(feature_indices))),
+                "weights": [1.0] * len(set(feature_indices)),
+            },
             "content": content.strip(),
             "importance": float(importance),
             "links": sorted(list(set(links or []))),
