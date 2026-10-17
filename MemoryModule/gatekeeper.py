@@ -1,13 +1,14 @@
 # -*- coding: utf-8 -*-
 """
-MemoryModule/gatekeeper.py — Chronos Sensor, Dynamic Router & (n + 1) Softmax Gatekeeper
+MemoryModule/gatekeeper.py — Chronos Sensor, (n + 1) Softmax & AI Ingestion Orchestrator
 
-Implements:
-  1. Chronos Sensor: Real-time clock, weekday, circadian rhythm detection (Late night, morning, etc.)
-  2. Softmax (n + 1) Single-User Overfitting with NOTHING class
-     - Governed by external `Profits` score: when Profits -> 0, NOTHING swells to >= 70%
-  3. Dynamic Tree Router: Assigns memory to (user, knowledge, environment, self) with subpath & characteristic
-  4. Memory Recall: Fetches context-aware memories with chronological grounding
+ĐẦU NÃO ĐIỀU HÀNH TỔNG THỂ:
+Kết nối chặt chẽ 3 tầng độc lập:
+  1. Tầng Nhận Diện (indexer.py): Quản lý từ điển 1D & Inverted Index.
+  2. Tầng File Vật Lý (storage.py): Ghi và đọc các node phẳng.
+  3. Tầng Lấy File (retriever.py): Bốc node qua Maximum Feature Coverage ra phòng chờ active_context.json.
+
+Tích hợp model AI: models/gatekeeper-qwen05b-q8_0.gguf chạy trên CPU (0MB VRAM).
 """
 
 import json
@@ -18,13 +19,15 @@ import re
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple
 
-from MemoryModule.vault_manager import DOMAINS, vault
+from MemoryModule.indexer import indexer
+from MemoryModule.retriever import retriever
+from MemoryModule.storage import DOMAINS, storage
 
 logger = logging.getLogger("gatekeeper")
 
 
 def get_circadian_state(hour: int) -> str:
-    """Classify user circadian state based on local time."""
+    """Xác định trạng thái nhịp sinh học."""
     if 23 <= hour or hour < 5:
         return "late_night"       # Đêm muộn (cú đêm, code khuya, nhạy cảm)
     elif 5 <= hour < 11:
@@ -36,7 +39,7 @@ def get_circadian_state(hour: int) -> str:
 
 
 def softmax(logits: List[float]) -> List[float]:
-    """Compute numerically stable softmax over a list of logits."""
+    """Hàm Softmax ổn định số học."""
     max_l = max(logits)
     exp_vals = [math.exp(x - max_l) for x in logits]
     total = sum(exp_vals)
@@ -45,7 +48,7 @@ def softmax(logits: List[float]) -> List[float]:
 
 class Gatekeeper:
     def __init__(self):
-        # User behavioral logits (n items)
+        # n đặc trưng hành vi của User
         self.user_topic_keys: List[str] = [
             "coding_and_dev",
             "study_and_exams",
@@ -54,21 +57,20 @@ class Gatekeeper:
             "personal_humor_banter",
             "emotions_and_venting",
         ]
-        # Base logits for n topics
         self.logits: Dict[str, float] = {k: 1.0 for k in self.user_topic_keys}
-        # Nothing logit (the n+1 th class)
         self.nothing_logit: float = 1.0
 
-        # External feedback score (Profits: 0.0 to 1.0, default 0.8)
+        # Điểm phản hồi ngoại tại Profits [0.0, 1.0]
         self.profits: float = 0.8
 
-        # Local Engine for AI Gatekeeper (Qwen 0.5B fine-tuned)
-        self.model_path = os.path.abspath(os.path.join(os.path.dirname(os.path.dirname(__file__)), "models", "gatekeeper-qwen05b-q8_0.gguf"))
+        # Đường dẫn tới model Qwen 0.5B fine-tuned
+        self.model_path = os.path.abspath(
+            os.path.join(os.path.dirname(os.path.dirname(__file__)), "models", "gatekeeper-qwen05b-q8_0.gguf")
+        )
         self._engine = None
 
-
     def _ensure_engine(self):
-        """Lazily start the local gatekeeper SLM on CPU."""
+        """Khởi động tiến trình llama-server cho con Qwen 0.5B trên CPU nếu có file model."""
         if self._engine is None and os.path.isfile(self.model_path):
             try:
                 from core.engine import Engine
@@ -76,17 +78,17 @@ class Gatekeeper:
                     model_path=self.model_path,
                     ctx_size=2048,
                     threads=4,
-                    n_gpu_layers=0,  # Run on CPU: 0MB VRAM usage!
+                    n_gpu_layers=0,  # 100% CPU: 0MB VRAM
                 )
                 self._engine.start(timeout=30)
                 logger.info("Gatekeeper AI Engine started on CPU (port %d)", self._engine.port)
             except Exception as e:
-                logger.warning("Failed to start Gatekeeper SLM: %s. Falling back to heuristics.", e)
+                logger.warning("Failed to start Gatekeeper SLM: %s. Falling back to rule parser.", e)
                 self._engine = None
         return self._engine
 
     def stop_engine(self):
-        """Stop local gatekeeper engine process."""
+        """Dừng tiến trình engine khi tắt app."""
         if self._engine:
             try:
                 self._engine.stop()
@@ -95,7 +97,7 @@ class Gatekeeper:
             self._engine = None
 
     def get_chronos_context(self) -> Dict[str, Any]:
-        """Read real-world system clock, calendar, and circadian state."""
+        """Cảm biến Chronos: Đọc giờ thực, lịch trình và nhịp sinh học."""
         now = datetime.now()
         hour = now.hour
         days = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
@@ -112,17 +114,15 @@ class Gatekeeper:
         }
 
     def set_profits(self, value: float) -> float:
-        """Update external Profits score [0.0, 1.0] from user feedback."""
+        """Cập nhật điểm Profits từ phản hồi của user."""
         self.profits = max(0.0, min(1.0, float(value)))
         return self.profits
 
     def compute_behavior_distribution(self) -> Dict[str, float]:
         """
-        Compute the (n + 1) Softmax distribution:
-        P = Softmax([z_1, z_2, ..., z_n, z_NOTHING])
-        When Profits drops to 0, z_NOTHING swells dynamically so P(NOTHING) >= 70%.
+        Phân phối Softmax (n + 1) với class NOTHING.
+        Khi Profits tụt về 0, NOTHING sẽ phình to chiếm >= 70% để kiềm chế phán đoán sai.
         """
-        # When profits drops, amplify NOTHING logit
         penalty = (1.0 - self.profits) * 5.0
         z_nothing_effective = self.nothing_logit + penalty
 
@@ -131,24 +131,21 @@ class Gatekeeper:
         raw_logits.append(z_nothing_effective)
 
         probs = softmax(raw_logits)
-
-        dist: Dict[str, float] = {keys[i]: round(probs[i], 4) for i in range(len(keys))}
+        dist = {keys[i]: round(probs[i], 4) for i in range(len(keys))}
         dist["NOTHING"] = round(probs[-1], 4)
         return dist
 
     def reinforce_topic(self, topic: str, delta: float = 0.2) -> None:
-        """Nudge logit of a recognized topic slightly up upon validation."""
+        """Khuếch đại nhẹ logit khi dự đoán đúng về thói quen của bro."""
         if topic in self.logits:
             self.logits[topic] += delta
-            # Simultaneously suppress NOTHING slightly when valid prediction succeeds
             self.nothing_logit = max(0.1, self.nothing_logit - (delta * 0.2))
 
     def evaluate_and_route(
         self, user_text: str, assistant_text: str = ""
     ) -> Optional[Dict[str, Any]]:
         """
-        Analyze a chat turn using the fine-tuned Gatekeeper AI model
-        (with graceful fallback to heuristic rules).
+        Bóc tách thông tin bằng model AI -> kiểm tra trùng lặp qua indexer -> ghi file phẳng qua storage.
         """
         text = user_text.strip()
         if len(text) < 4:
@@ -157,12 +154,13 @@ class Gatekeeper:
         chronos = self.get_chronos_context()
         dist = self.compute_behavior_distribution()
 
-        # If NOTHING probability is dominant (>= 60%), suppress speculative memories
+        # Nếu NOTHING chiếm ưu thế (>= 60%), kiềm chế không lưu linh tinh
         if dist.get("NOTHING", 0) >= 0.60 and not any(kw in text.lower() for kw in ["nhớ", "ghi nhớ", "tên t", "tôi là", "t thích"]):
             return None
 
-        # 1. Try AI-powered inference via local fine-tuned Qwen 0.5B model
+        # 1. Bóc tách bằng con AI Qwen 0.5B fine-tuned
         eng = self._ensure_engine()
+        raw_output = None
         if eng:
             try:
                 system_prompt = (
@@ -175,127 +173,110 @@ class Gatekeeper:
                     {"role": "user", "content": user_msg},
                 ]
                 resp = eng.chat(prompt, max_tokens=150, temperature=0.1)
-                data = json.loads(resp.strip())
-
-                if not data.get("remember", False):
-                    # Model judged this as chitchat / noise -> Do not store!
-                    return None
-
-                domain = data.get("domain", "user")
-                if domain not in DOMAINS:
-                    domain = "user"
-
-                features = data.get("features", ["general.note"])
-                summary = data.get("summary", text)
-                characteristic = features[0].replace(".", "_") if features else "note"
-                subpath = domain
-
-                saved = vault.save_memory(
-                    domain=domain,
-                    subpath=subpath,
-                    characteristic=characteristic,
-                    content=summary,
-                    tags=features,
-                    importance=15.0 if domain == "user" else 10.0,
-                    metadata={"chronos": chronos, "ai_classified": True},
-                )
-                logger.info("AI Gatekeeper saved memory node: [%s] domain: %s", saved.get("id"), domain)
-                return saved
+                text_resp = resp.strip()
+                match = re.search(r"\{.*\}", text_resp, re.DOTALL)
+                if match:
+                    raw_output = json.loads(match.group(0))
+                else:
+                    raw_output = json.loads(text_resp)
             except Exception as e:
-                logger.warning("AI Gatekeeper inference failed: %s, falling back to heuristics.", e)
+                logger.warning("AI Gatekeeper inference error: %s, using fallback.", e)
+                raw_output = None
 
+        # 2. Xử lý kết quả từ AI hoặc Heuristic fallback
+        if raw_output:
+            if not raw_output.get("remember", False):
+                # Là chém gió/rác -> Bỏ qua không lưu!
+                return None
+            domain = raw_output.get("domain", "user")
+            features = raw_output.get("features", ["general.note"])
+            summary = raw_output.get("summary", text)
+        else:
+            # Heuristic fallback nếu chưa bật model
+            domain, features, summary = self._heuristic_fallback(text)
+            if not domain:
+                return None
 
-        # Determine domain and characteristic
-        lower = text.lower()
-        domain = "user"
-        subpath = "general"
-        characteristic = "fact"
-        tags = []
-        importance = 10.0
+        if domain not in DOMAINS:
+            domain = "user"
 
-        # Pattern: Personal profile / likes
-        if any(w in lower for w in ["tôi thích", "t thích", "tao thích", "mê", "gu của"]):
-            domain = "user"
-            subpath = "preferences"
-            characteristic = "likes"
-            tags = ["preference", "likes"]
-            importance = 15.0
-        elif any(w in lower for w in ["ghét", "dị ứng", "không thích", "bực"]):
-            domain = "user"
-            subpath = "preferences"
-            characteristic = "dislikes"
-            tags = ["preference", "dislikes"]
-            importance = 15.0
-        elif any(w in lower for w in ["thi", "kiểm tra", "deadline", "hạn chót", "bài tập"]):
-            domain = "user"
-            subpath = "schedule"
-            characteristic = "exam_deadline"
-            tags = ["schedule", "exam", "deadline"]
-            importance = 20.0
-        elif any(w in lower for w in ["ăn", "uống", "sushi", "cà phê", "quán"]):
-            domain = "user"
-            subpath = "food"
-            characteristic = "eating_habits"
-            tags = ["food", "lifestyle"]
-        elif any(w in lower for w in ["bạn t", "thằng", "con bé", "crush", "anh ấy", "cô ấy", "sếp"]):
-            domain = "environment"
-            subpath = "people"
-            characteristic = "acquaintance"
-            tags = ["social", "contact"]
-        elif any(w in lower for w in ["code", "python", "lập trình", "hàm", "thuật toán"]):
-            domain = "knowledge"
-            subpath = "programming"
-            characteristic = "tech_notes"
-            tags = ["code", "programming"]
+        # 3. TẦNG NHẬN DIỆN: Chuyển concept thành feature indices
+        feature_indices = indexer.get_or_create_indices(features)
 
-        # Save to Vault
-        content = f"[{chronos['date']} {chronos['time']}] {text}"
-        saved = vault.save_memory(
+        # 4. TẦNG CHỐNG TRÙNG LẶP: Check trùng siêu tốc bằng Inverted Index
+        dup_id = indexer.check_duplicate(feature_indices, summary, storage.read_node)
+        if dup_id:
+            # Đã tồn tại ký ức tương tự -> Củng cố điểm (Reinforce), không đẻ file rác!
+            old_node = storage.read_node(dup_id)
+            if old_node:
+                old_node["importance"] = round(old_node.get("importance", 10.0) * 1.3, 2)
+                old_node["last_accessed"] = chronos["timestamp"]
+                old_node["access_count"] = old_node.get("access_count", 1) + 1
+                storage.update_node(old_node)
+                logger.info("Reinforced existing memory node: [%s] (no duplicate created)", dup_id)
+                return old_node
+
+        # 5. TẦNG FILE VẬT LÝ: Ghi file phẳng vào thư mục domain
+        importance = 20.0 if "schedule.exam" in "".join(features) else (15.0 if domain == "user" else 10.0)
+        saved_node = storage.write_node(
             domain=domain,
-            subpath=subpath,
-            characteristic=characteristic,
-            content=content,
-            tags=tags,
+            content=summary,
+            feature_indices=feature_indices,
             importance=importance,
-            metadata={"chronos": chronos},
+            metadata={"chronos": chronos, "features_raw": features, "original_user_text": text},
         )
-        return saved
 
-    def recall_context(self, query: str, limit: int = 5) -> List[str]:
+        # 6. Đăng ký ID file mới vào Inverted Index
+        indexer.register_node(saved_node["id"], feature_indices)
+        logger.info("Created new flat memory node: [%s] domain: %s", saved_node["id"], domain)
+
+        return saved_node
+
+    def recall_context(self, query: str, limit: int = 3) -> List[str]:
         """
-        Retrieve relevant memory nodes across the vaults to form prompt context.
-        Prioritizes user profile memories, then relevant knowledge/environment.
+        TẦNG LẤY FILE: Trích xuất concept từ query của user (qua model AI hoặc heuristic),
+        sau đó gọi retriever bốc các node có độ phủ cao nhất ném vào active_context.json.
         """
-        all_mems = vault.list_all_memories(limit=100)
-        if not all_mems:
-            return []
+        extracted_concepts = []
+        eng = self._ensure_engine()
+        if eng:
+            try:
+                chronos = self.get_chronos_context()
+                prompt = [
+                    {"role": "system", "content": "You are the Gateway Engine. Analyze the conversation, extract normalized English features, decide the memory domain (user, environment, knowledge, self), or output remember: false."},
+                    {"role": "user", "content": f"[Time: {chronos['date']} {chronos['time']}, {chronos['weekday']}, {chronos['circadian_state']}]\nUser: {query}\nAssistant: Để tao nhớ xem."}
+                ]
+                resp = eng.chat(prompt, max_tokens=150, temperature=0.1)
+                text_resp = resp.strip()
+                m = re.search(r"\{.*\}", text_resp, re.DOTALL)
+                if m:
+                    parsed = json.loads(m.group(0))
+                    extracted_concepts = parsed.get("features", [])
+            except Exception as e:
+                logger.debug("AI query concept extraction error: %s", e)
 
-        query_words = set(re.findall(r"\w+", query.lower()))
-        scored: List[Tuple[float, Dict[str, Any]]] = []
+        if not extracted_concepts:
+            _, extracted_concepts, _ = self._heuristic_fallback(query)
 
-        for m in all_mems:
-            content = m.get("content", "").lower()
-            tags = set(m.get("tags", []))
-            imp = m.get("importance", 10.0)
+        winning_nodes = retriever.retrieve_and_stage(
+            query_text=query, extracted_concepts=extracted_concepts, limit=limit
+        )
+        return retriever.format_prompt_block(winning_nodes)
 
-            # Match score
-            hits = sum(1 for w in query_words if w in content or w in tags)
-            if hits > 0 or imp <= -1000:
-                # Immutable anchors always get high priority
-                score = (hits * 3.0) + (100.0 if imp <= -1000 else math.log(max(1.0, imp)))
-                # Domain priority: user > knowledge > environment > self
-                if m.get("domain") == "user":
-                    score += 2.0
-                scored.append((score, m))
-
-        scored.sort(key=lambda x: x[0], reverse=True)
-        results: List[str] = []
-        for _, m in scored[:limit]:
-            # Format memory statement
-            results.append(f"[{m.get('domain', '').upper()}] {m.get('content', '')}")
-
-        return results
+    def _heuristic_fallback(self, text: str) -> Tuple[Optional[str], List[str], str]:
+        """Fallback quy tắc nếu model chưa kịp bật."""
+        lower = text.lower()
+        if any(w in lower for w in ["thích", "khoái", "mê"]):
+            return "user", ["preference.likes"], text
+        elif any(w in lower for w in ["ghét", "dị ứng", "không thích"]):
+            return "user", ["preference.dislike"], text
+        elif any(w in lower for w in ["thi", "kiểm tra", "deadline"]):
+            return "user", ["schedule.exam"], text
+        elif any(w in lower for w in ["thằng", "con bé", "bạn tao", "crush"]):
+            return "environment", ["social.contact"], text
+        elif any(w in lower for w in ["code", "thuật toán", "python"]):
+            return "knowledge", ["knowledge.tech"], text
+        return "user", ["general.note"], text
 
 
-# Singleton instance
 gatekeeper = Gatekeeper()

@@ -52,7 +52,7 @@ def free_port():
 class Engine:
     def __init__(self, model_path, ctx_size=8192, threads=4, log_file=None,
                  parallel=1, n_gpu_layers=None):
-        self.model_path = model_path
+        self.model_path = os.path.abspath(model_path)
         self.ctx_size = ctx_size            # ctx PER SLOT (8192 fits chat + memory core extractions nicely)
         self.threads = threads
         self.log_file = log_file

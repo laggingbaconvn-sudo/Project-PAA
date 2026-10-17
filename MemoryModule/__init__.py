@@ -2,29 +2,41 @@
 """
 MemoryModule — Autonomous Neuromorphic Memory Engine for Project PPA
 
-Exports:
-  - vault: VaultManager (4 vaults, deterministic addressing, dynamic paths, shortcuts)
-  - decay_engine: DecayEngine (Ebbinghaus curve, lambda retention, 5m cleanup)
-  - graph_optimizer: GraphOptimizer (CP Dijkstra shortest path, 4 sequential passes)
-  - gatekeeper: Gatekeeper (Chronos sensor, Softmax (n+1) overfitting, dynamic routing)
+Kiến trúc 3 Tầng phân tách rõ ràng:
+  - storage: Tầng 1 - Quản lý File Vật Lý Phẳng (usr_XXXXX.json, knw_XXXXX.json...)
+  - indexer: Tầng 2 - Nhận Diện File, Từ Điển 1D Toàn Cục & Inverted Index 2 Chiều
+  - retriever: Tầng 3 - Lấy File, Maximum Feature Coverage & Phòng Chờ active_context.json
+
+Module Hỗ Trợ:
+  - gatekeeper: Đầu Não Điều Hành, Chronos Sensor, Softmax (n + 1) & Model AI Qwen 0.5B
+  - decay_engine: Vòng Lặp Lãng Quên Ebbinghaus (5 phút)
+  - graph_optimizer: Thuật Toán CP Dijkstra Tối Ưu Đồ Thị 4 Pha
 """
 
 from MemoryModule.decay_engine import decay_engine
 from MemoryModule.gatekeeper import gatekeeper
 from MemoryModule.graph_optimizer import graph_optimizer
-from MemoryModule.vault_manager import DOMAINS, vault
+from MemoryModule.indexer import indexer
+from MemoryModule.retriever import retriever
+from MemoryModule.storage import DOMAINS, storage
 
-# Wire up: When decay cleans up dead nodes, trigger graph optimization
+# Kích hoạt tối ưu đồ thị khi có node bị phân rã/xóa
 def _on_decay_cleanup(purged_count: int):
     if purged_count > 0:
         graph_optimizer.run_all_4_phases()
 
 decay_engine.on_cleanup_callback = _on_decay_cleanup
 
+# Backward compatibility alias
+vault = storage
+
 __all__ = [
-    "vault",
+    "storage",
+    "indexer",
+    "retriever",
+    "gatekeeper",
     "decay_engine",
     "graph_optimizer",
-    "gatekeeper",
+    "vault",
     "DOMAINS",
 ]

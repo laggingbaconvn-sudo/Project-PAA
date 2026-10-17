@@ -39,8 +39,14 @@ launcher-run*.log
 *.bak-*
 
 
-# Personal conversation sessions
+# Personal conversation sessions & memory vaults
 chats/*.json
 !chats/.gitkeep
 data/clock_state.json
+data/active_context.json
+data/feature_index.json
+data/features.json
+Memory/*/*.json
+Memory/self/journal/*.json
+!Memory/**/.gitkeep
 

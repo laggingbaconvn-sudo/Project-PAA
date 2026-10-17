@@ -1,0 +1,185 @@
+# -*- coding: utf-8 -*-
+"""
+MemoryModule/retriever.py — Staging Buffer & Maximum Feature Coverage Retrieval
+
+TẦNG 3: KIẾN TRÚC LẤY FILE & PHÒNG CHỜ (RETRIEVAL & STAGING BUFFER)
+Chịu trách nhiệm:
+  1. Maximum Feature Coverage ($O(K)$): Tính điểm độ phủ đặc trưng và bốc đúng node khớp nhất.
+  2. Phòng chờ ký ức (data/active_context.json): Ném các node thắng cuộc ra file tạm cho AI chính đọc.
+  3. Quản lý dọn dẹp, hoàn tất lượt truy xuất (Update access count, last_accessed).
+"""
+
+import json
+import math
+import os
+import re
+from datetime import datetime
+from typing import Any, Dict, List, Optional, Tuple
+
+from MemoryModule.indexer import indexer
+from MemoryModule.storage import storage
+
+ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ACTIVE_CONTEXT_FILE = os.path.join(ROOT_DIR, "data", "active_context.json")
+
+
+class MemoryRetriever:
+    def __init__(self, active_context_path: str = ACTIVE_CONTEXT_FILE):
+        self.active_context_path = active_context_path
+        os.makedirs(os.path.dirname(self.active_context_path), exist_ok=True)
+        self._ensure_staging_file()
+
+    def _ensure_staging_file(self) -> None:
+        """Khởi tạo file phòng chờ nếu chưa tồn tại."""
+        if not os.path.isfile(self.active_context_path):
+            with open(self.active_context_path, "w", encoding="utf-8") as f:
+                json.dump({"staged_at": "", "count": 0, "active_nodes": []}, f, indent=2)
+
+    def retrieve_and_stage(
+        self,
+        query_text: str,
+        extracted_concepts: Optional[List[str]] = None,
+        limit: int = 3,
+    ) -> List[Dict[str, Any]]:
+        """
+        Tìm kiếm Maximum Feature Coverage qua Inverted Index ($O(K)$),
+        bốc các node tốt nhất ném vào Phòng Chờ (active_context.json).
+        """
+        query_indices: List[int] = []
+
+        # 1. Chuyển đổi extracted_concepts thành feature indices
+        if extracted_concepts:
+            for c in extracted_concepts:
+                idx = indexer.concept_to_idx.get(c.lower())
+                if idx is not None:
+                    query_indices.append(idx)
+
+        # 2. Hoặc bóc tách từ khóa tự động nếu chưa có concepts
+        if not query_indices and query_text:
+            q_words = re.findall(r"\w+", query_text.lower())
+            for word in q_words:
+                # Kiểm tra xem từ đó có trùng với concept nào trong vocab không
+                for concept, idx in indexer.concept_to_idx.items():
+                    if word in concept.split("."):
+                        query_indices.append(idx)
+
+        query_indices = list(set(query_indices))
+
+        # 3. Lấy ứng viên qua Inverted Index (hoàn toàn bỏ qua O(N))
+        candidates_ids = indexer.get_candidates_for_features(query_indices)
+        if not candidates_ids and query_text:
+            # Fallback 1: Text search nếu query chứa thực thể cụ thể (tên, món ăn, đồ vật)
+            keywords = [w for w in re.findall(r"\w+", query_text.lower()) if len(w) >= 2]
+            if keywords:
+                for n in storage.list_nodes():
+                    n_content = n.get("content", "").lower()
+                    n_raw = n.get("metadata", {}).get("original_user_text", "").lower()
+                    space = f"{n_content} {n_raw}"
+                    if any(kw in space for kw in keywords):
+                        candidates_ids.append(n["id"])
+
+        if not candidates_ids:
+            # Fallback 2: Rà soát các anchor bất tử (-1000)
+            all_nodes = storage.list_nodes(domain="user")
+            candidates_ids = [n["id"] for n in all_nodes if n.get("importance", 0) <= -1000]
+
+        if not candidates_ids:
+            self.clear_staging()
+            return []
+
+        # 4. Chấm điểm Maximum Feature Coverage
+        scored_nodes: List[Tuple[float, Dict[str, Any]]] = []
+        target_set = set(query_indices)
+
+        for nid in candidates_ids:
+            node = storage.read_node(nid)
+            if not node:
+                continue
+
+            node_feats = set(node.get("feature_indices", []))
+            overlap = len(target_set & node_feats)
+            imp = node.get("importance", 10.0)
+
+            # Công thức tính điểm hội tụ
+            score = (overlap * 3.0)
+            if imp <= -1000:
+                score += 100.0  # Anchor bất tử luôn được ưu tiên
+            else:
+                score += math.log(max(1.0, imp))
+
+            # Bonus điểm nếu nội dung node chứa từ khóa trực tiếp của query_text
+            if query_text:
+                q_words = [w for w in re.findall(r"\w+", query_text.lower()) if len(w) >= 2]
+                n_content = node.get("content", "").lower()
+                n_raw = node.get("metadata", {}).get("original_user_text", "").lower()
+                space = f"{n_content} {n_raw}"
+                matches = sum(1 for kw in q_words if kw in space)
+                score += (matches * 2.5)
+
+            # Ưu tiên miền USER cho mục đích Overfitting cá nhân
+            if node.get("domain") == "user":
+                score += 2.0
+
+            scored_nodes.append((score, node))
+
+        # 5. Lấy top M node thắng cuộc
+        scored_nodes.sort(key=lambda x: x[0], reverse=True)
+        winning_nodes = [node for _, node in scored_nodes[:limit]]
+
+        # 6. Nạp vào PHÒNG CHỜ (active_context.json)
+        self.stage_nodes(winning_nodes)
+
+        # 7. Cập nhật metadata truy cập của các node
+        now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        for node in winning_nodes:
+            node["last_accessed"] = now_str
+            node["access_count"] = node.get("access_count", 1) + 1
+            storage.update_node(node)
+
+        return winning_nodes
+
+    def stage_nodes(self, nodes: List[Dict[str, Any]]) -> None:
+        """Ghi các node thắng cuộc vào phòng chờ active_context.json."""
+        payload = {
+            "staged_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+            "count": len(nodes),
+            "active_nodes": nodes,
+        }
+        with open(self.active_context_path, "w", encoding="utf-8") as f:
+            json.dump(payload, f, ensure_ascii=False, indent=2)
+
+    def read_staged_nodes(self) -> List[Dict[str, Any]]:
+        """Đọc danh sách các node hiện có trong phòng chờ."""
+        try:
+            with open(self.active_context_path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+                return data.get("active_nodes", [])
+        except Exception:
+            return []
+
+    def clear_staging(self) -> None:
+        """Dọn sạch phòng chờ sau khi hoàn tất phiên chat hoặc đổi chủ đề."""
+        payload = {
+            "staged_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+            "count": 0,
+            "active_nodes": [],
+        }
+        with open(self.active_context_path, "w", encoding="utf-8") as f:
+            json.dump(payload, f, indent=2)
+
+    def format_prompt_block(self, nodes: Optional[List[Dict[str, Any]]] = None) -> List[str]:
+        """Format thành danh sách các sự thật cô đọng để tiêm vào System Prompt cho bot chính."""
+        active = nodes if nodes is not None else self.read_staged_nodes()
+        if not active:
+            return []
+
+        lines = []
+        for node in active:
+            domain_label = node.get("domain", "usr").upper()
+            content = node.get("content", "")
+            lines.append(f"[{domain_label}] {content}")
+
+        return lines
+
+
+retriever = MemoryRetriever()
