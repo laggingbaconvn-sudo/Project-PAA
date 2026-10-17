@@ -66,29 +66,53 @@ def main():
     dataset = dataset.map(format_chat, batched=True)
 
     print("🔥 [4/5] Setting up Training Arguments for T4 GPU...")
-    training_args = TrainingArguments(
-        output_dir=OUTPUT_DIR,
-        num_train_epochs=3,
-        per_device_train_batch_size=8,
-        gradient_accumulation_steps=2,
-        learning_rate=2e-4,
-        lr_scheduler_type="cosine",
-        warmup_ratio=0.05,
-        fp16=torch.cuda.is_available(),
-        logging_steps=25,
-        save_strategy="epoch",
-        optim="adamw_torch",
-        report_to="none",
-    )
+    try:
+        from trl import SFTConfig
+        training_args = SFTConfig(
+            output_dir=OUTPUT_DIR,
+            num_train_epochs=3,
+            per_device_train_batch_size=8,
+            gradient_accumulation_steps=2,
+            learning_rate=2e-4,
+            lr_scheduler_type="cosine",
+            warmup_steps=30,
+            fp16=torch.cuda.is_available(),
+            logging_steps=25,
+            save_strategy="epoch",
+            optim="adamw_torch",
+            report_to="none",
+            max_seq_length=512,
+            dataset_text_field="text",
+        )
+        trainer = SFTTrainer(
+            model=model,
+            train_dataset=dataset,
+            args=training_args,
+        )
+    except Exception:
+        training_args = TrainingArguments(
+            output_dir=OUTPUT_DIR,
+            num_train_epochs=3,
+            per_device_train_batch_size=8,
+            gradient_accumulation_steps=2,
+            learning_rate=2e-4,
+            lr_scheduler_type="cosine",
+            warmup_steps=30,
+            fp16=torch.cuda.is_available(),
+            logging_steps=25,
+            save_strategy="epoch",
+            optim="adamw_torch",
+            report_to="none",
+        )
+        trainer = SFTTrainer(
+            model=model,
+            train_dataset=dataset,
+            dataset_text_field="text",
+            max_seq_length=512,
+            tokenizer=tokenizer,
+            args=training_args,
+        )
 
-    trainer = SFTTrainer(
-        model=model,
-        train_dataset=dataset,
-        dataset_text_field="text",
-        max_seq_length=512,
-        tokenizer=tokenizer,
-        args=training_args,
-    )
 
     print("⚡ Starting Training on GPU T4...")
     trainer.train()
