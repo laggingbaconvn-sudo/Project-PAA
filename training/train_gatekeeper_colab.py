@@ -1,15 +1,8 @@
 # -*- coding: utf-8 -*-
 """
-training/train_gatekeeper_colab.py — High-Performance Fine-Tuning for Qwen2.5-0.5B-Instruct
-Optimized for Google Colab T4 GPU (15GB VRAM) with aggressive LoRA settings.
-
-Model: Qwen/Qwen2.5-0.5B-Instruct (~490M parameters)
-Features:
-  - LoRA Rank 32 / Alpha 64 (High capacity adaptation)
-  - All Linear Target Modules (q, k, v, o, gate, up, down)
-  - FP16 Mixed Precision on T4
-  - Full ChatML compatibility with dataset.jsonl
-  - Automatic model merging and export ready for GGUF conversion
+training/train_gatekeeper_colab.py — Bulletproof Trainer for Qwen2.5-0.5B-Instruct
+Uses pure HuggingFace Trainer & DataCollator (zero dependence on trl API deprecations).
+Optimized for Google Colab T4 GPU (15GB VRAM) with Rank 32 LoRA.
 """
 
 import os
@@ -19,8 +12,9 @@ from transformers import (
     AutoModelForCausalLM,
     AutoTokenizer,
     TrainingArguments,
+    Trainer,
+    DataCollatorForLanguageModeling,
 )
-from trl import SFTTrainer
 from peft import LoraConfig, get_peft_model
 
 MODEL_ID = "Qwen/Qwen2.5-0.5B-Instruct"
@@ -33,7 +27,6 @@ def main():
     if tokenizer.pad_token is None:
         tokenizer.pad_token = tokenizer.eos_token
 
-    # Load model in FP16 to maximize T4 GPU performance
     model = AutoModelForCausalLM.from_pretrained(
         MODEL_ID,
         torch_dtype=torch.float16 if torch.cuda.is_available() else torch.float32,
@@ -53,66 +46,37 @@ def main():
     model = get_peft_model(model, lora_config)
     model.print_trainable_parameters()
 
-    print(f"📂 [3/5] Loading dataset from {DATASET_PATH}...")
+    print(f"📂 [3/5] Loading & Tokenizing dataset from {DATASET_PATH}...")
     dataset = load_dataset("json", data_files=DATASET_PATH, split="train")
 
-    def format_chat(batch):
-        formatted = []
-        for msgs in batch["messages"]:
-            text = tokenizer.apply_chat_template(msgs, tokenize=False)
-            formatted.append(text)
-        return {"text": formatted}
+    def tokenize_fn(batch):
+        formatted = [tokenizer.apply_chat_template(msgs, tokenize=False) for msgs in batch["messages"]]
+        return tokenizer(formatted, truncation=True, max_length=512)
 
-    dataset = dataset.map(format_chat, batched=True)
+    tokenized_dataset = dataset.map(tokenize_fn, batched=True, remove_columns=dataset.column_names)
 
-    print("🔥 [4/5] Setting up Training Arguments for T4 GPU...")
-    try:
-        from trl import SFTConfig
-        training_args = SFTConfig(
-            output_dir=OUTPUT_DIR,
-            num_train_epochs=3,
-            per_device_train_batch_size=8,
-            gradient_accumulation_steps=2,
-            learning_rate=2e-4,
-            lr_scheduler_type="cosine",
-            warmup_steps=30,
-            fp16=torch.cuda.is_available(),
-            logging_steps=25,
-            save_strategy="epoch",
-            optim="adamw_torch",
-            report_to="none",
-            max_seq_length=512,
-            dataset_text_field="text",
-        )
-        trainer = SFTTrainer(
-            model=model,
-            train_dataset=dataset,
-            args=training_args,
-        )
-    except Exception:
-        training_args = TrainingArguments(
-            output_dir=OUTPUT_DIR,
-            num_train_epochs=3,
-            per_device_train_batch_size=8,
-            gradient_accumulation_steps=2,
-            learning_rate=2e-4,
-            lr_scheduler_type="cosine",
-            warmup_steps=30,
-            fp16=torch.cuda.is_available(),
-            logging_steps=25,
-            save_strategy="epoch",
-            optim="adamw_torch",
-            report_to="none",
-        )
-        trainer = SFTTrainer(
-            model=model,
-            train_dataset=dataset,
-            dataset_text_field="text",
-            max_seq_length=512,
-            tokenizer=tokenizer,
-            args=training_args,
-        )
+    print("🔥 [4/5] Setting up Native HuggingFace Trainer for GPU T4...")
+    training_args = TrainingArguments(
+        output_dir=OUTPUT_DIR,
+        num_train_epochs=3,
+        per_device_train_batch_size=8,
+        gradient_accumulation_steps=2,
+        learning_rate=2e-4,
+        lr_scheduler_type="cosine",
+        warmup_steps=30,
+        fp16=torch.cuda.is_available(),
+        logging_steps=25,
+        save_strategy="epoch",
+        optim="adamw_torch",
+        report_to="none",
+    )
 
+    trainer = Trainer(
+        model=model,
+        args=training_args,
+        train_dataset=tokenized_dataset,
+        data_collator=DataCollatorForLanguageModeling(tokenizer=tokenizer, mlm=False),
+    )
 
     print("⚡ Starting Training on GPU T4...")
     trainer.train()
