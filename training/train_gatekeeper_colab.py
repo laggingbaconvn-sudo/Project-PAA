@@ -1,13 +1,15 @@
 # -*- coding: utf-8 -*-
 """
-training/train_gatekeeper_colab.py — Fine-Tuning Script for SmolLM2-135M-Instruct
-Can be run on Google Colab (Free T4 GPU) or locally if you have PyTorch + CUDA.
+training/train_gatekeeper_colab.py — High-Performance Fine-Tuning for Qwen2.5-0.5B-Instruct
+Optimized for Google Colab T4 GPU (15GB VRAM) with aggressive LoRA settings.
 
-Instructions for Google Colab:
-1. Upload this script and `dataset.jsonl` to Google Colab.
-2. In Colab menu, choose: Runtime -> Change runtime type -> T4 GPU.
-3. Run: python train_gatekeeper_colab.py
-4. Download the generated `gatekeeper-135m-q8_0.gguf` file to your PC!
+Model: Qwen/Qwen2.5-0.5B-Instruct (~490M parameters)
+Features:
+  - LoRA Rank 32 / Alpha 64 (High capacity adaptation)
+  - All Linear Target Modules (q, k, v, o, gate, up, down)
+  - FP16 Mixed Precision on T4
+  - Full ChatML compatibility with dataset.jsonl
+  - Automatic model merging and export ready for GGUF conversion
 """
 
 import os
@@ -21,16 +23,17 @@ from transformers import (
 from trl import SFTTrainer
 from peft import LoraConfig, get_peft_model
 
-MODEL_ID = "HuggingFaceTB/SmolLM2-135M-Instruct"
+MODEL_ID = "Qwen/Qwen2.5-0.5B-Instruct"
 DATASET_PATH = "dataset.jsonl"
-OUTPUT_DIR = "gatekeeper_output"
+OUTPUT_DIR = "gatekeeper_qwen05b_output"
 
 def main():
-    print(f"Loading tokenizer & base model: {MODEL_ID}...")
+    print(f"🚀 [1/5] Loading tokenizer & base model: {MODEL_ID}...")
     tokenizer = AutoTokenizer.from_pretrained(MODEL_ID, trust_remote_code=True)
     if tokenizer.pad_token is None:
         tokenizer.pad_token = tokenizer.eos_token
 
+    # Load model in FP16 to maximize T4 GPU performance
     model = AutoModelForCausalLM.from_pretrained(
         MODEL_ID,
         torch_dtype=torch.float16 if torch.cuda.is_available() else torch.float32,
@@ -38,10 +41,10 @@ def main():
         trust_remote_code=True,
     )
 
-    # LoRA Configuration
+    print("⚙️ [2/5] Configuring Max-Setting LoRA (Rank 32, Alpha 64)...")
     lora_config = LoraConfig(
-        r=16,
-        lora_alpha=32,
+        r=32,
+        lora_alpha=64,
         target_modules=["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"],
         lora_dropout=0.05,
         bias="none",
@@ -50,7 +53,7 @@ def main():
     model = get_peft_model(model, lora_config)
     model.print_trainable_parameters()
 
-    print(f"Loading dataset from {DATASET_PATH}...")
+    print(f"📂 [3/5] Loading dataset from {DATASET_PATH}...")
     dataset = load_dataset("json", data_files=DATASET_PATH, split="train")
 
     def format_chat(batch):
@@ -62,6 +65,7 @@ def main():
 
     dataset = dataset.map(format_chat, batched=True)
 
+    print("🔥 [4/5] Setting up Training Arguments for T4 GPU...")
     training_args = TrainingArguments(
         output_dir=OUTPUT_DIR,
         num_train_epochs=3,
@@ -71,7 +75,7 @@ def main():
         lr_scheduler_type="cosine",
         warmup_ratio=0.05,
         fp16=torch.cuda.is_available(),
-        logging_steps=20,
+        logging_steps=25,
         save_strategy="epoch",
         optim="adamw_torch",
         report_to="none",
@@ -86,22 +90,26 @@ def main():
         args=training_args,
     )
 
-    print("Starting training on GPU...")
+    print("⚡ Starting Training on GPU T4...")
     trainer.train()
 
-    print("Saving fine-tuned LoRA weights...")
-    trainer.model.save_pretrained(os.path.join(OUTPUT_DIR, "lora"))
-    tokenizer.save_pretrained(os.path.join(OUTPUT_DIR, "lora"))
+    print("💾 [5/5] Saving fine-tuned LoRA weights...")
+    lora_dir = os.path.join(OUTPUT_DIR, "lora")
+    trainer.model.save_pretrained(lora_dir)
+    tokenizer.save_pretrained(lora_dir)
 
-    print("Merging LoRA weights with base model...")
+    print("🔄 Merging LoRA weights with Qwen2.5-0.5B base...")
     merged_model = model.merge_and_unload()
     merged_dir = os.path.join(OUTPUT_DIR, "merged")
     merged_model.save_pretrained(merged_dir)
     tokenizer.save_pretrained(merged_dir)
 
-    print(f"Done! Merged model saved at: {merged_dir}")
-    print("Now convert to GGUF using llama.cpp:")
-    print(f"python llama.cpp/convert_hf_to_gguf.py {merged_dir} --outtype q8_0 --outfile gatekeeper-135m-q8_0.gguf")
+    print("\n" + "="*60)
+    print("✅ HOÀN THÀNH HUẤN LUYỆN XUẤT SẮC!")
+    print(f"Model đã gộp lưu tại: {merged_dir}")
+    print("Bây giờ bạn có thể convert sang GGUF:")
+    print(f"!python llama.cpp/convert_hf_to_gguf.py {merged_dir} --outtype q8_0 --outfile gatekeeper-qwen05b-q8_0.gguf")
+    print("="*60)
 
 if __name__ == "__main__":
     main()
