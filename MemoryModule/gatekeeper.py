@@ -16,6 +16,7 @@ import logging
 import math
 import os
 import re
+import threading
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -68,33 +69,40 @@ class Gatekeeper:
             os.path.join(os.path.dirname(os.path.dirname(__file__)), "models", "gatekeeper-qwen05b-q8_0.gguf")
         )
         self._engine = None
+        self._engine_lock = threading.Lock()
+        self._infer_lock = threading.Lock()
 
     def _ensure_engine(self):
-        """Khởi động tiến trình llama-server cho con Qwen 0.5B trên CPU nếu có file model."""
-        if self._engine is None and os.path.isfile(self.model_path):
-            try:
-                from core.engine import Engine
-                self._engine = Engine(
-                    model_path=self.model_path,
-                    ctx_size=2048,
-                    threads=4,
-                    n_gpu_layers=0,  # 100% CPU: 0MB VRAM
-                )
-                self._engine.start(timeout=30)
-                logger.info("Gatekeeper AI Engine started on CPU (port %d)", self._engine.port)
-            except Exception as e:
-                logger.warning("Failed to start Gatekeeper SLM: %s. Falling back to rule parser.", e)
-                self._engine = None
-        return self._engine
+        """Khởi động tiến trình llama-server cho con Qwen 0.5B trên CPU nếu có file model (Thread-safe)."""
+        if self._engine is not None:
+            return self._engine
+
+        with self._engine_lock:
+            if self._engine is None and os.path.isfile(self.model_path):
+                try:
+                    from core.engine import Engine
+                    self._engine = Engine(
+                        model_path=self.model_path,
+                        ctx_size=2048,
+                        threads=4,
+                        n_gpu_layers=0,  # 100% CPU: 0MB VRAM
+                    )
+                    self._engine.start(timeout=30)
+                    logger.info("Gatekeeper AI Engine started on CPU (port %d)", self._engine.port)
+                except Exception as e:
+                    logger.warning("Failed to start Gatekeeper SLM: %s. Falling back to rule parser.", e)
+                    self._engine = None
+            return self._engine
 
     def stop_engine(self):
-        """Dừng tiến trình engine khi tắt app."""
-        if self._engine:
-            try:
-                self._engine.stop()
-            except Exception:
-                pass
-            self._engine = None
+        """Dừng tiến trình engine khi tắt app (Thread-safe)."""
+        with self._engine_lock:
+            if self._engine:
+                try:
+                    self._engine.stop()
+                except Exception:
+                    pass
+                self._engine = None
 
     def get_chronos_context(self) -> Dict[str, Any]:
         """Cảm biến Chronos: Đọc giờ thực, lịch trình và nhịp sinh học."""
@@ -154,11 +162,19 @@ class Gatekeeper:
         chronos = self.get_chronos_context()
         dist = self.compute_behavior_distribution()
 
-        # Nếu NOTHING chiếm ưu thế (>= 60%), kiềm chế không lưu linh tinh
-        if dist.get("NOTHING", 0) >= 0.60 and not any(kw in text.lower() for kw in ["nhớ", "ghi nhớ", "tên t", "tôi là", "t thích"]):
-            return None
+        # Nếu NOTHING chiếm ưu thế (>= 60%), kiềm chế các câu chém gió thông thường
+        # Nhưng vẫn giữ các câu chứa thông tin cá nhân/sở thích/quan hệ/sức khỏe/công việc quan trọng
+        if dist.get("NOTHING", 0) >= 0.60:
+            personal_intent = any(kw in text.lower() for kw in [
+                "nhớ", "ghi nhớ", "tên t", "tôi là", "tao là", "t thích", "thích",
+                "ghét", "dị ứng", "không ăn", "sợ", "làm ở", "học ở", "sống ở", "nhà ở",
+                "bạn tao", "crush", "người yêu", "bố tao", "mẹ tao", "thi", "deadline",
+                "bị bệnh", "bị ốm", "bị sốt"
+            ])
+            if not personal_intent:
+                return None
 
-        # 1. Bóc tách bằng con AI Qwen 0.5B fine-tuned
+        # 1. Bóc tách bằng con AI Qwen 0.5B fine-tuned (Serialized Inference)
         eng = self._ensure_engine()
         raw_output = None
         if eng:
@@ -172,7 +188,8 @@ class Gatekeeper:
                     {"role": "system", "content": system_prompt},
                     {"role": "user", "content": user_msg},
                 ]
-                resp = eng.chat(prompt, max_tokens=150, temperature=0.1)
+                with self._infer_lock:
+                    resp = eng.chat(prompt, max_tokens=150, temperature=0.1)
                 text_resp = resp.strip()
                 match = re.search(r"\{.*\}", text_resp, re.DOTALL)
                 if match:
@@ -248,7 +265,8 @@ class Gatekeeper:
                     {"role": "system", "content": "You are the Gateway Engine. Analyze the conversation, extract normalized English features, decide the memory domain (user, environment, knowledge, self), or output remember: false."},
                     {"role": "user", "content": f"[Time: {chronos['date']} {chronos['time']}, {chronos['weekday']}, {chronos['circadian_state']}]\nUser: {query}\nAssistant: Để tao nhớ xem."}
                 ]
-                resp = eng.chat(prompt, max_tokens=150, temperature=0.1)
+                with self._infer_lock:
+                    resp = eng.chat(prompt, max_tokens=150, temperature=0.1)
                 text_resp = resp.strip()
                 m = re.search(r"\{.*\}", text_resp, re.DOTALL)
                 if m:

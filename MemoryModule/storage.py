@@ -19,8 +19,9 @@ import json
 import os
 import re
 import shutil
+import threading
 from datetime import datetime
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional
 
 ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MEMORY_DIR = os.path.join(ROOT_DIR, "Memory")
@@ -40,7 +41,17 @@ class FlatStorageEngine:
     def __init__(self, memory_dir: str = MEMORY_DIR, backup_dir: str = BACKUP_DIR):
         self.memory_dir = memory_dir
         self.backup_dir = backup_dir
+        self._lock = threading.Lock()
+        self.on_delete_callback: Optional[Callable[[str], None]] = None
         self._ensure_directories()
+
+    def _atomic_write_json(self, filepath: str, data: Any) -> None:
+        """Ghi file JSON an toàn thông qua file tạm để tránh race condition đọc file rỗng."""
+        os.makedirs(os.path.dirname(filepath), exist_ok=True)
+        tmp_path = f"{filepath}.tmp.{os.getpid()}_{threading.get_ident()}"
+        with open(tmp_path, "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False, indent=2)
+        os.replace(tmp_path, filepath)
 
     def _ensure_directories(self) -> None:
         """Tạo các thư mục phẳng cho 4 domain."""
@@ -103,35 +114,35 @@ class FlatStorageEngine:
         node_id: Optional[str] = None,
         feature_vector: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
-        """Ghi một node ký ức phẳng vào ổ cứng."""
+        """Ghi một node ký ức phẳng vào ổ cứng (Thread-safe & Atomic)."""
         if domain not in DOMAINS:
             domain = "user"
 
-        nid = node_id or self._get_next_id(domain)
-        target_dir = self._domain_dir(domain)
-        filepath = os.path.join(target_dir, f"{nid}.json")
+        with self._lock:
+            nid = node_id or self._get_next_id(domain)
+            target_dir = self._domain_dir(domain)
+            filepath = os.path.join(target_dir, f"{nid}.json")
 
-        now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+            now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
-        node_data: Dict[str, Any] = {
-            "id": nid,
-            "domain": domain,
-            "feature_indices": sorted(list(set(feature_indices))),
-            "feature_vector": feature_vector or {
-                "indices": sorted(list(set(feature_indices))),
-                "weights": [1.0] * len(set(feature_indices)),
-            },
-            "content": content.strip(),
-            "importance": float(importance),
-            "links": sorted(list(set(links or []))),
-            "created_at": now_str,
-            "last_accessed": now_str,
-            "access_count": 1,
-            "metadata": metadata or {},
-        }
+            node_data: Dict[str, Any] = {
+                "id": nid,
+                "domain": domain,
+                "feature_indices": sorted(list(set(feature_indices))),
+                "feature_vector": feature_vector or {
+                    "indices": sorted(list(set(feature_indices))),
+                    "weights": [1.0] * len(set(feature_indices)),
+                },
+                "content": content.strip(),
+                "importance": float(importance),
+                "links": sorted(list(set(links or []))),
+                "created_at": now_str,
+                "last_accessed": now_str,
+                "access_count": 1,
+                "metadata": metadata or {},
+            }
 
-        with open(filepath, "w", encoding="utf-8") as f:
-            json.dump(node_data, f, ensure_ascii=False, indent=2)
+            self._atomic_write_json(filepath, node_data)
 
         return node_data
 
@@ -148,7 +159,7 @@ class FlatStorageEngine:
             return None
 
     def update_node(self, node_data: Dict[str, Any]) -> bool:
-        """Ghi đè cập nhật lại node dữ liệu."""
+        """Ghi đè cập nhật lại node dữ liệu (Thread-safe & Atomic)."""
         nid = node_data.get("id")
         if not nid:
             return False
@@ -157,21 +168,27 @@ class FlatStorageEngine:
             return False
 
         try:
-            with open(filepath, "w", encoding="utf-8") as f:
-                json.dump(node_data, f, ensure_ascii=False, indent=2)
+            with self._lock:
+                self._atomic_write_json(filepath, node_data)
             return True
         except Exception:
             return False
 
     def delete_node(self, node_id: str) -> bool:
-        """Xóa vĩnh viễn một node file."""
-        filepath = self.find_file(node_id)
-        if filepath and os.path.isfile(filepath):
-            try:
-                os.remove(filepath)
-                return True
-            except OSError:
-                return False
+        """Xóa vĩnh viễn một node file và kích hoạt callback dọn dẹp chỉ mục (Thread-safe)."""
+        with self._lock:
+            filepath = self.find_file(node_id)
+            if filepath and os.path.isfile(filepath):
+                try:
+                    os.remove(filepath)
+                    if self.on_delete_callback:
+                        try:
+                            self.on_delete_callback(node_id)
+                        except Exception:
+                            pass
+                    return True
+                except OSError:
+                    return False
         return False
 
     def find_file(self, node_id: str) -> Optional[str]:
@@ -228,8 +245,7 @@ class FlatStorageEngine:
             "axes": axes,
             "updated_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         }
-        with open(state_file, "w", encoding="utf-8") as f:
-            json.dump(data, f, ensure_ascii=False, indent=2)
+        self._atomic_write_json(state_file, data)
 
     # --- Backup Snapshot ---
 

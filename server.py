@@ -189,8 +189,9 @@ def memory_delete_memories(ids):
 
 
 def ensure_memory_core():
-    """Start background decay engine (replaces old node memory-core)."""
+    """Start background decay engine and pre-warm Gatekeeper SLM."""
     decay_engine.start_background()
+    threading.Thread(target=gatekeeper._ensure_engine, daemon=True).start()
     return True
 
 

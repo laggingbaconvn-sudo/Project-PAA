@@ -13,27 +13,46 @@ import json
 import math
 import os
 import re
+import threading
 from datetime import datetime
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Set, Tuple
 
-from MemoryModule.indexer import indexer
+from MemoryModule.indexer import indexer, normalize_concept
 from MemoryModule.storage import storage
 
 ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ACTIVE_CONTEXT_FILE = os.path.join(ROOT_DIR, "data", "active_context.json")
 
+VIETNAMESE_STOPWORDS = {
+    "là", "và", "của", "có", "cho", "với", "trong", "được", "các", "này", "đó",
+    "những", "khi", "người", "như", "đã", "sẽ", "đang", "thì", "mà", "bị", "bởi",
+    "từ", "ở", "tại", "vào", "ra", "lên", "xuống", "hôm", "nay", "qua", "ngày",
+    "mai", "giờ", "mày", "tao", "tôi", "ông", "bà", "bác", "anh", "chị", "em",
+    "chúng", "mình", "nó", "họ", "gì", "nào", "sao", "thế", "đâu", "ai", "không",
+    "chưa", "rồi", "rất", "quá", "lắm", "nhé", "nha", "ạ", "ơi", "ê", "ủa", "alo",
+    "chào", "hello", "hi", "bye", "xem", "nói", "nghe", "biết", "muốn", "thấy"
+}
+
 
 class MemoryRetriever:
     def __init__(self, active_context_path: str = ACTIVE_CONTEXT_FILE):
         self.active_context_path = active_context_path
+        self._lock = threading.Lock()
         os.makedirs(os.path.dirname(self.active_context_path), exist_ok=True)
         self._ensure_staging_file()
+
+    def _atomic_write_json(self, filepath: str, data: Any) -> None:
+        """Ghi file JSON phòng chờ an toàn thông qua file tạm để tránh đọc file rỗng."""
+        os.makedirs(os.path.dirname(filepath), exist_ok=True)
+        tmp_path = f"{filepath}.tmp.{os.getpid()}_{threading.get_ident()}"
+        with open(tmp_path, "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False, indent=2)
+        os.replace(tmp_path, filepath)
 
     def _ensure_staging_file(self) -> None:
         """Khởi tạo file phòng chờ nếu chưa tồn tại."""
         if not os.path.isfile(self.active_context_path):
-            with open(self.active_context_path, "w", encoding="utf-8") as f:
-                json.dump({"staged_at": "", "count": 0, "active_nodes": []}, f, indent=2)
+            self._atomic_write_json(self.active_context_path, {"staged_at": "", "count": 0, "active_nodes": []})
 
     def retrieve_and_stage(
         self,
@@ -50,14 +69,16 @@ class MemoryRetriever:
         # 1. Chuyển đổi extracted_concepts thành feature indices
         if extracted_concepts:
             for c in extracted_concepts:
-                idx = indexer.concept_to_idx.get(c.lower())
+                norm_c = normalize_concept(c)
+                idx = indexer.concept_to_idx.get(norm_c)
                 if idx is not None:
                     query_indices.append(idx)
 
         # 2. Hoặc bóc tách từ khóa tự động nếu chưa có concepts
         if not query_indices and query_text:
-            q_words = re.findall(r"\w+", query_text.lower())
-            for word in q_words:
+            raw_words = re.findall(r"\w+", query_text.lower())
+            meaningful_words = [w for w in raw_words if len(w) >= 2 and w not in VIETNAMESE_STOPWORDS]
+            for word in meaningful_words:
                 # Kiểm tra xem từ đó có trùng với concept nào trong vocab không
                 for concept, idx in indexer.concept_to_idx.items():
                     if word in concept.split("."):
@@ -69,14 +90,20 @@ class MemoryRetriever:
         candidates_ids = indexer.get_candidates_for_features(query_indices)
         if not candidates_ids and query_text:
             # Fallback 1: Text search nếu query chứa thực thể cụ thể (tên, món ăn, đồ vật)
-            keywords = [w for w in re.findall(r"\w+", query_text.lower()) if len(w) >= 2]
-            if keywords:
+            raw_words = re.findall(r"\w+", query_text.lower())
+            meaningful_keywords = [w for w in raw_words if len(w) >= 2 and w not in VIETNAMESE_STOPWORDS]
+            if meaningful_keywords:
+                matched_cands: Set[str] = set()
                 for n in storage.list_nodes():
                     n_content = n.get("content", "").lower()
                     n_raw = n.get("metadata", {}).get("original_user_text", "").lower()
                     space = f"{n_content} {n_raw}"
-                    if any(kw in space for kw in keywords):
-                        candidates_ids.append(n["id"])
+                    if any(kw in space for kw in meaningful_keywords):
+                        matched_cands.add(n["id"])
+                candidates_ids.extend(list(matched_cands))
+
+        # Khử trùng lặp ứng viên tuyệt đối trước khi chấm điểm
+        candidates_ids = list(set(candidates_ids))
 
         if not candidates_ids:
             # Fallback 2: Rà soát các anchor bất tử (-1000)
@@ -110,7 +137,7 @@ class MemoryRetriever:
 
             # Bonus điểm nếu nội dung node chứa từ khóa trực tiếp của query_text
             if query_text:
-                q_words = [w for w in re.findall(r"\w+", query_text.lower()) if len(w) >= 2]
+                q_words = [w for w in re.findall(r"\w+", query_text.lower()) if len(w) >= 2 and w not in VIETNAMESE_STOPWORDS]
                 n_content = node.get("content", "").lower()
                 n_raw = node.get("metadata", {}).get("original_user_text", "").lower()
                 space = f"{n_content} {n_raw}"
@@ -140,14 +167,14 @@ class MemoryRetriever:
         return winning_nodes
 
     def stage_nodes(self, nodes: List[Dict[str, Any]]) -> None:
-        """Ghi các node thắng cuộc vào phòng chờ active_context.json."""
+        """Ghi các node thắng cuộc vào phòng chờ active_context.json (Atomic)."""
         payload = {
             "staged_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
             "count": len(nodes),
             "active_nodes": nodes,
         }
-        with open(self.active_context_path, "w", encoding="utf-8") as f:
-            json.dump(payload, f, ensure_ascii=False, indent=2)
+        with self._lock:
+            self._atomic_write_json(self.active_context_path, payload)
 
     def read_staged_nodes(self) -> List[Dict[str, Any]]:
         """Đọc danh sách các node hiện có trong phòng chờ."""
@@ -159,14 +186,14 @@ class MemoryRetriever:
             return []
 
     def clear_staging(self) -> None:
-        """Dọn sạch phòng chờ sau khi hoàn tất phiên chat hoặc đổi chủ đề."""
+        """Dọn sạch phòng chờ sau khi hoàn tất phiên chat hoặc đổi chủ đề (Atomic)."""
         payload = {
             "staged_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
             "count": 0,
             "active_nodes": [],
         }
-        with open(self.active_context_path, "w", encoding="utf-8") as f:
-            json.dump(payload, f, indent=2)
+        with self._lock:
+            self._atomic_write_json(self.active_context_path, payload)
 
     def format_prompt_block(self, nodes: Optional[List[Dict[str, Any]]] = None) -> List[str]:
         """Format thành danh sách các sự thật cô đọng để tiêm vào System Prompt cho bot chính."""

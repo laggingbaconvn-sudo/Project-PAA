@@ -14,6 +14,7 @@ import json
 import math
 import os
 import re
+import threading
 from typing import Any, Dict, List, Optional, Set, Tuple
 
 ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -33,6 +34,7 @@ class FeatureIndexRegistry:
     def __init__(self, features_path: str = FEATURES_FILE, index_path: str = FEATURE_INDEX_FILE):
         self.features_path = features_path
         self.index_path = index_path
+        self._lock = threading.Lock()
         os.makedirs(os.path.dirname(self.features_path), exist_ok=True)
 
         # In-memory caches for O(1) performance
@@ -67,14 +69,18 @@ class FeatureIndexRegistry:
         else:
             self.inverted_index = {}
 
-    def _save(self) -> None:
-        """Ghi từ điển và inverted index ra đĩa."""
-        with open(self.features_path, "w", encoding="utf-8") as f:
-            json.dump(self.vocab, f, ensure_ascii=False, indent=2)
+    def _atomic_write_json(self, filepath: str, data: Any) -> None:
+        """Ghi file JSON an toàn qua file tạm để tránh race condition."""
+        os.makedirs(os.path.dirname(filepath), exist_ok=True)
+        tmp_path = f"{filepath}.tmp.{os.getpid()}_{threading.get_ident()}"
+        with open(tmp_path, "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False, indent=2)
+        os.replace(tmp_path, filepath)
 
-        with open(self.index_path, "w", encoding="utf-8") as f:
-            # Store keys as string in JSON
-            json.dump({str(k): v for k, v in self.inverted_index.items()}, f, ensure_ascii=False, indent=2)
+    def _save(self) -> None:
+        """Ghi từ điển và inverted index ra đĩa (Atomic)."""
+        self._atomic_write_json(self.features_path, self.vocab)
+        self._atomic_write_json(self.index_path, {str(k): v for k, v in self.inverted_index.items()})
 
     def get_or_create_indices(self, concept_names: List[str]) -> List[int]:
         """
@@ -207,7 +213,7 @@ class FeatureIndexRegistry:
             c_indices = set(cnode.get("feature_indices", []))
             # Nếu trùng khớp toàn bộ hoặc phần lớn feature
             shared_feats = len(set(new_indices) & c_indices)
-            if shared_feats >= len(new_indices):
+            if shared_feats > 0:
                 # Kiểm tra độ tương đồng nội dung văn bản (Jaccard token similarity)
                 c_content = cnode.get("content", "").lower()
                 c_words = set(re.findall(r"\w+", c_content))
@@ -216,7 +222,7 @@ class FeatureIndexRegistry:
                     union = len(new_words | c_words)
                     similarity = intersection / union if union > 0 else 0.0
 
-                    if similarity >= 0.70:  # Trùng ý nghĩa trên 70%
+                    if similarity >= 0.65:  # Trùng ý nghĩa trên 65%
                         return cid
 
         return None

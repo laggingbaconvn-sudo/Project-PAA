@@ -199,6 +199,33 @@ class TestThreeTierMemoryArchitecture(unittest.TestCase):
         print("Graph Optimizer 4-Phase Report:", opt_report)
         print("Decay & Graph Optimizer PASSED!")
 
+    def test_bug_fixes_verification(self):
+        """Kiểm tra các bản vá lỗi: Auto-unregister khi xóa, lọc stopword, khử trùng lặp."""
+        print("\n--- [TEST BUG FIXES VERIFICATION] ---")
+        # 1. Test Auto-unregister on delete
+        f_idx = indexer.get_or_create_indices(["test.bug.fix"])[0]
+        node = storage.write_node("user", "Test deletion synchronization", [f_idx])
+        indexer.register_node(node["id"], [f_idx])
+        self.assertIn(node["id"], indexer.inverted_index[f_idx])
+
+        # Delete via storage -> on_delete_callback must unregister automatically
+        storage.delete_node(node["id"])
+        self.assertNotIn(node["id"], indexer.inverted_index[f_idx])
+        print("Bug Fix 1 (Auto-unregister on delete): PASSED!")
+
+        # 2. Test Stopword filtering on greeting
+        n_misc = storage.write_node("user", "Hôm nay tôi đã đi làm về", [f_idx])
+        indexer.register_node(n_misc["id"], [f_idx])
+
+        # Greeting should NOT pull unrelated memories
+        greeting_staged = retriever.retrieve_and_stage("Chào buổi sáng, hôm nay thế nào?", limit=3)
+        self.assertEqual(len(greeting_staged), 0)
+        print("Bug Fix 2 (Stopword filtering): PASSED!")
+
+        # Clean up
+        storage.delete_node(n_misc["id"])
+        retriever.clear_staging()
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -27,6 +27,16 @@ def _on_decay_cleanup(purged_count: int):
 
 decay_engine.on_cleanup_callback = _on_decay_cleanup
 
+# Kích hoạt rút ID khỏi Inverted Index khi bất kỳ node nào bị xóa thủ công qua storage
+def _on_node_deleted(node_id: str):
+    indexer.unregister_node(node_id)
+
+storage.on_delete_callback = _on_node_deleted
+
+# Tự động dọn dẹp tiến trình CPU SLM của Gatekeeper khi tắt ứng dụng
+import atexit
+atexit.register(gatekeeper.stop_engine)
+
 # Backward compatibility alias
 vault = storage
 
