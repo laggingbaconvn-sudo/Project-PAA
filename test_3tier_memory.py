@@ -222,8 +222,42 @@ class TestThreeTierMemoryArchitecture(unittest.TestCase):
         self.assertEqual(len(greeting_staged), 0)
         print("Bug Fix 2 (Stopword filtering): PASSED!")
 
+        # 3. Test Monotonic ID Generation (No dead ID reuse)
+        n_a = storage.write_node("user", "Node A for ID test", [f_idx])
+        id_a_num = int(n_a["id"].split("_")[1])
+        storage.delete_node(n_a["id"])  # Delete node A
+
+        n_b = storage.write_node("user", "Node B for ID test", [f_idx])
+        id_b_num = int(n_b["id"].split("_")[1])
+        self.assertGreater(id_b_num, id_a_num)  # Must be strictly monotonic!
+        print(f"Bug Fix 3 (Monotonic ID Counter {n_a['id']} -> {n_b['id']}): PASSED!")
+        storage.delete_node(n_b["id"])
+
+        # 4. Test Concept Plasticity on Reinforcement
+        f_tea = indexer.get_or_create_indices(["preference.tea"])[0]
+        n_orig = storage.write_node("user", "Thích uống trà xanh", [f_tea], importance=10.0)
+        indexer.register_node(n_orig["id"], [f_tea])
+
+        # New mention with additional concept "food.matcha"
+        f_matcha = indexer.get_or_create_indices(["food.matcha"])[0]
+        dup_match = indexer.check_duplicate([f_tea, f_matcha], "Thích uống trà xanh", storage.read_node)
+        self.assertEqual(dup_match, n_orig["id"])
+
+        # Reinforce with merged concepts
+        reinf_node = storage.read_node(dup_match)
+        merged = sorted(list(set(reinf_node["feature_indices"] + [f_tea, f_matcha])))
+        reinf_node["feature_indices"] = merged
+        reinf_node["feature_vector"] = indexer.to_sparse_vector(merged)
+        indexer.register_node(reinf_node["id"], merged)
+        storage.update_node(reinf_node)
+
+        # Check that inverted index now tracks the node under the new concept
+        self.assertIn(reinf_node["id"], indexer.inverted_index[f_matcha])
+        print("Bug Fix 4 (Dynamic Concept Plasticity): PASSED!")
+
         # Clean up
         storage.delete_node(n_misc["id"])
+        storage.delete_node(n_orig["id"])
         retriever.clear_staging()
 
 

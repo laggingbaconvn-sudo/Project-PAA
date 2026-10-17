@@ -117,6 +117,10 @@ class MemoryRetriever:
         # 4. Chấm điểm Maximum Feature Coverage
         scored_nodes: List[Tuple[float, Dict[str, Any]]] = []
         target_set = set(query_indices)
+        q_clean_words = (
+            [w for w in re.findall(r"\w+", query_text.lower()) if len(w) >= 2 and w not in VIETNAMESE_STOPWORDS]
+            if query_text else []
+        )
 
         for nid in candidates_ids:
             node = storage.read_node(nid)
@@ -127,6 +131,10 @@ class MemoryRetriever:
             overlap = len(target_set & node_feats)
             imp = node.get("importance", 10.0)
 
+            # Bỏ qua node đã phân rã hoàn toàn
+            if imp > -1000 and imp <= 0.05:
+                continue
+
             # Công thức tính điểm hội tụ kết hợp Vector Similarity
             vec_sim = indexer.compute_vector_similarity(query_indices, list(node_feats))
             score = (vec_sim * 8.0) + (overlap * 2.0)
@@ -136,12 +144,11 @@ class MemoryRetriever:
                 score += math.log(max(1.0, imp))
 
             # Bonus điểm nếu nội dung node chứa từ khóa trực tiếp của query_text
-            if query_text:
-                q_words = [w for w in re.findall(r"\w+", query_text.lower()) if len(w) >= 2 and w not in VIETNAMESE_STOPWORDS]
+            if q_clean_words:
                 n_content = node.get("content", "").lower()
                 n_raw = node.get("metadata", {}).get("original_user_text", "").lower()
                 space = f"{n_content} {n_raw}"
-                matches = sum(1 for kw in q_words if kw in space)
+                matches = sum(1 for kw in q_clean_words if kw in space)
                 score += (matches * 2.5)
 
             # Ưu tiên miền USER cho mục đích Overfitting cá nhân
@@ -204,8 +211,9 @@ class MemoryRetriever:
         lines = []
         for node in active:
             domain_label = node.get("domain", "usr").upper()
-            content = node.get("content", "")
-            lines.append(f"[{domain_label}] {content}")
+            content = re.sub(r"\s+", " ", node.get("content", "")).strip()
+            if content:
+                lines.append(f"[{domain_label}] {content}")
 
         return lines
 

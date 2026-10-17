@@ -97,15 +97,19 @@ class GraphOptimizer:
 
             src_node = node_map[idx_to_id[src_idx]]
             existing_links = set(src_node.get("links", []))
+            node_modified = False
 
             for dst_idx, dist in distances.items():
                 if dst_idx != src_idx and dist <= self.threshold:
                     dst_id = idx_to_id[dst_idx]
                     if dst_id not in existing_links:
                         existing_links.add(dst_id)
-                        src_node["links"] = sorted(list(existing_links))
-                        storage.update_node(src_node)
                         shortcuts_created += 1
+                        node_modified = True
+
+            if node_modified:
+                src_node["links"] = sorted(list(existing_links))
+                storage.update_node(src_node)
 
         logger.info(
             "Optimized %s: %d nodes, +%d links synthesized, -%d dead links pruned.",

@@ -183,7 +183,8 @@ class Gatekeeper:
                     "You are the Gateway Engine. Analyze the conversation, extract normalized English features, "
                     "decide the memory domain (user, environment, knowledge, self), or output remember: false."
                 )
-                user_msg = f"[Time: {chronos['date']} {chronos['time']}, {chronos['weekday']}, {chronos['circadian_state']}]\nUser: {text}\nAssistant: {assistant_text or 'Oke bro.'}"
+                short_assistant = (assistant_text or 'Oke bro.').strip()[:300]
+                user_msg = f"[Time: {chronos['date']} {chronos['time']}, {chronos['weekday']}, {chronos['circadian_state']}]\nUser: {text}\nAssistant: {short_assistant}"
                 prompt = [
                     {"role": "system", "content": system_prompt},
                     {"role": "user", "content": user_msg},
@@ -206,7 +207,15 @@ class Gatekeeper:
                 # Là chém gió/rác -> Bỏ qua không lưu!
                 return None
             domain = raw_output.get("domain", "user")
-            features = raw_output.get("features", ["general.note"])
+            raw_feats = raw_output.get("features", ["general.note"])
+            if isinstance(raw_feats, str):
+                features = [raw_feats]
+            elif isinstance(raw_feats, list):
+                features = [str(f).strip() for f in raw_feats if f]
+            else:
+                features = ["general.note"]
+            if not features:
+                features = ["general.note"]
             summary = raw_output.get("summary", text)
         else:
             # Heuristic fallback nếu chưa bật model
@@ -229,8 +238,17 @@ class Gatekeeper:
                 old_node["importance"] = round(old_node.get("importance", 10.0) * 1.3, 2)
                 old_node["last_accessed"] = chronos["timestamp"]
                 old_node["access_count"] = old_node.get("access_count", 1) + 1
+
+                # Củng cố nơ-ron: Hợp nhất các feature index mới nếu có (Synaptic Plasticity)
+                old_feats = old_node.get("feature_indices", [])
+                merged_feats = sorted(list(set(old_feats + feature_indices)))
+                if merged_feats != old_feats:
+                    old_node["feature_indices"] = merged_feats
+                    old_node["feature_vector"] = indexer.to_sparse_vector(merged_feats)
+                    indexer.register_node(old_node["id"], merged_feats)
+
                 storage.update_node(old_node)
-                logger.info("Reinforced existing memory node: [%s] (no duplicate created)", dup_id)
+                logger.info("Reinforced & enriched memory node: [%s] (synaptic plasticity)", dup_id)
                 return old_node
 
         # 5. TẦNG FILE VẬT LÝ: Ghi file phẳng vào thư mục domain kèm vector đặc tính

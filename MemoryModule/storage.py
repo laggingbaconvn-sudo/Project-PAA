@@ -42,6 +42,7 @@ class FlatStorageEngine:
         self.memory_dir = memory_dir
         self.backup_dir = backup_dir
         self._lock = threading.Lock()
+        self._counters: Dict[str, int] = {}
         self.on_delete_callback: Optional[Callable[[str], None]] = None
         self._ensure_directories()
 
@@ -86,22 +87,24 @@ class FlatStorageEngine:
         return os.path.join(self.memory_dir, domain if domain in DOMAINS else "user")
 
     def _get_next_id(self, domain: str) -> str:
-        """Tạo ID tiếp theo theo quy chuẩn phẳng: prefix_00001."""
+        """Tạo ID tiếp theo theo quy chuẩn phẳng: prefix_00001 (Monotonic counter)."""
         prefix = PREFIX_MAP.get(domain, "usr")
         target_dir = self._domain_dir(domain)
-        pattern = re.compile(rf"^{prefix}_(\d{{5}})\.json$")
-        max_idx = 0
 
-        if os.path.exists(target_dir):
-            for fname in os.listdir(target_dir):
-                m = pattern.match(fname)
-                if m:
-                    idx = int(m.group(1))
-                    if idx > max_idx:
-                        max_idx = idx
+        if prefix not in self._counters:
+            pattern = re.compile(rf"^{prefix}_(\d{{5}})\.json$")
+            max_idx = 0
+            if os.path.exists(target_dir):
+                for fname in os.listdir(target_dir):
+                    m = pattern.match(fname)
+                    if m:
+                        idx = int(m.group(1))
+                        if idx > max_idx:
+                            max_idx = idx
+            self._counters[prefix] = max_idx
 
-        next_idx = max_idx + 1
-        return f"{prefix}_{next_idx:05d}"
+        self._counters[prefix] += 1
+        return f"{prefix}_{self._counters[prefix]:05d}"
 
     def write_node(
         self,
