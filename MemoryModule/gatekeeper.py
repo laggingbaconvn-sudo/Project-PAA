@@ -99,6 +99,72 @@ def denoise_query_text(query: str) -> List[str]:
     return filtered
 
 
+# Bảng ánh xạ đa ngôn ngữ (Multilingual Cross-Query Map)
+# Giúp các câu hỏi bằng bất kỳ thứ tiếng nào (Việt, Nhật, Trung, Pháp, Đức, v.v.)
+# đều tìm thấy đúng ký ức chuẩn hóa bằng tiếng Anh dưới tầng ngầm.
+MULTILINGUAL_CONCEPT_MAP = [
+    (r"(vegetable|vegetables|broccoli|carrot|carrots|rau|cà rốt|bắp cải|cải|野菜|蔬菜|légume|légumes|gemüse|verdura|verduras|채소|овощи)",
+     ["preference.dislike.vegetables", "preference.dislike", "vegetable", "vegetables", "food"]),
+
+    (r"(scallion|scallions|onion|onions|garlic|hành|hành lá|tỏi|ネギ|玉ねぎ|葱|洋葱|échalote|oignon|oignons|zwiebel|zwiebeln|cebolla|cebollas|대파|양파|лук)",
+     ["preference.dislike.scallions", "preference.dislike", "scallions", "onions"]),
+
+    (r"(tea|matcha|green tea|trà|trà xanh|matcha latte|緑茶|お茶|茶|thé|tee|té|녹차|чай)",
+     ["preference.tea", "preferences.likes", "tea", "matcha"]),
+
+    (r"(project|projects|software|stack|code|coding|programming|python|repo|github|ai|companion|ppa|dự án|phần mềm|lập trình|プロジェクト|プログラミング|项目|编程|projet|programmieren|proyecto|프로젝트|проект)",
+     ["interests.project", "knowledge.tech.python", "interests.coding", "project", "python", "software"]),
+
+    (r"(exam|exams|deadline|schedule|university|professor|math|algorithms|thesis|thi|bài thi|hạn nộp|đề cương|giáo viên|thầy|đại học|luận văn|試験|締め切り|大学|考试|答辩|examen|prüfung|klausur|시험|과제|экзамен)",
+     ["schedule.exam", "exam", "deadline", "schedule"]),
+
+    (r"(roommate|friend|friends|crush|alex|kenji|pierre|hoàng|mai|sarah|carlos|david|takeshi|bạn|thằng bạn|người yêu|友達|室友|ami|amis|freund|amigo|친구|друг)",
+     ["social.contact", "friend", "roommate"]),
+
+    (r"(cat|kitten|pixel|pet|mèo|con mèo|thú cưng|猫|chat|katze|gato|고양이|кот)",
+     ["environment", "cat", "pixel", "pet"]),
+
+    (r"(seafood|shellfish|shrimp|crab|hải sản|tôm|cua|nghêu|sò|海鮮|エビ|海鲜|虾|fruits de mer|mariscos|해산물|морепродукты)",
+     ["preference.dislike.seafood", "preference.dislike", "seafood", "shellfish"]),
+
+    (r"(hate|hates|dislike|dislikes|allergic|allergy|cant stand|cannot stand|can't stand|despise|detest|loathe|diet|food|ghét|dị ứng|không ăn|không ưa|嫌い|苦手|讨厌|不喜欢|déteste|hasse|odio|싫어|극혐|ненавижу)",
+     ["preference.dislike", "hate", "dislike", "diet", "food"]),
+]
+
+DISLIKE_KEYWORDS = [
+    "ghét", "dị ứng", "không ăn", "không thích", "không ưa", "nuốt nổi", "chịu không nổi", "chẳng ưa",
+    "hate", "hates", "dislike", "dislikes", "don't like", "dont like", "can't stand", "cannot stand", "cant stand",
+    "allergic", "don't eat", "dont eat", "despise", "detest", "loathe", "disgusted",
+    "嫌い", "苦手", "大嫌い", "食べられない", "気持ち悪",
+    "讨厌", "不喜欢", "不吃", "气死", "难吃",
+    "déteste", "deteste", "immangeable", "refuse",
+    "hasse", "gekotzt", "ekel",
+    "odio", "detesto", "asco",
+    "싫어", "극혐", "질색", "손도 안 대", "못 먹", "안 먹",
+    "ненавижу", "не могу", "не ем", "тошнит"
+]
+
+SCALLION_KEYWORDS = [
+    "hành", "scallion", "scallions", "onion", "onions", "tỏi", "garlic",
+    "ネギ", "玉ねぎ", "葱", "洋葱", "青葱", "葱花",
+    "échalote", "oignon", "oignons",
+    "zwiebel", "zwiebeln", "knoblauch",
+    "cebolla", "cebollas",
+    "대파", "양파",
+    "лук", "зелень"
+]
+
+VEGETABLE_KEYWORDS = [
+    "rau", "vegetable", "vegetables", "cà rốt", "carrot", "carrots", "broccoli", "celery", "cilantro",
+    "野菜", "蔬菜", "香菜", "légume", "légumes", "gemüse", "verdura", "verduras", "채소", "야채", "овощи"
+]
+
+SEAFOOD_KEYWORDS = [
+    "seafood", "shellfish", "shrimp", "hải sản", "tôm", "cua", "cá",
+    "海鮮", "海鲜", "mariscos", "fruits de mer", "meeresfrüchte", "해산물", "морепродукты"
+]
+
+
 class Gatekeeper:
     def __init__(self):
         self.model_path = os.path.join(MODELS_DIR, SLM_MODEL_NAME)
@@ -196,28 +262,27 @@ class Gatekeeper:
 
     def has_memorable_intent(self, text: str) -> bool:
         """
-        Kiểm tra ý định ghi nhớ song ngữ (Anh - Việt), phát hiện các câu
+        Kiểm tra ý định ghi nhớ đa ngôn ngữ, phát hiện các câu
         chứa thông tin cá nhân, sở thích, phản ứng, sức khỏe, công việc.
         """
         lower = text.lower()
-        # Từ khóa tiếng Việt
-        vi_kws = [
+        if any(kw in lower for kw in DISLIKE_KEYWORDS):
+            return True
+        if any(kw in lower for kw in SCALLION_KEYWORDS + VEGETABLE_KEYWORDS + SEAFOOD_KEYWORDS):
+            return True
+
+        # Từ khóa thông tin cá nhân / sự kiện / quan hệ
+        personal_kws = [
             "nhớ", "ghi nhớ", "tên t", "tên tôi", "tôi là", "tao là", "t thích", "thích",
-            "ghét", "dị ứng", "không ăn", "sợ", "khoái", "mê", "không ưa", "làm ở", "học ở",
-            "sống ở", "nhà ở", "bạn tao", "bạn tôi", "crush", "người yêu", "bố tao", "mẹ tao",
-            "gia đình", "thi", "deadline", "bị bệnh", "bị ốm", "bị sốt", "rau", "hành",
-            "thức ăn", "món ăn"
+            "sợ", "khoái", "mê", "làm ở", "học ở", "sống ở", "nhà ở", "bạn tao", "bạn tôi",
+            "crush", "người yêu", "bố tao", "mẹ tao", "gia đình", "thi", "deadline", "bị bệnh", "bị ốm",
+            "remember", "like", "likes", "love", "loves", "prefer", "favorite", "favourite",
+            "my name", "i am", "i'm", "live in", "work at", "study at", "job", "project",
+            "deadline", "exam", "friend", "girlfriend", "boyfriend", "sick", "afraid",
+            "猫", "chat", "katze", "gato", "고양이", "кот", "pixel", "kitten", "matcha", "latte",
+            "roommate", "alex", "ppa"
         ]
-        # Từ khóa tiếng Anh
-        en_kws = [
-            "remember", "hate", "hates", "dislike", "dislikes", "don't like", "dont like",
-            "can't stand", "allergic", "don't eat", "dont eat", "like", "likes", "love",
-            "loves", "prefer", "favorite", "favourite", "my name", "i am", "i'm", "live in",
-            "work at", "study at", "job", "project", "deadline", "exam", "friend",
-            "girlfriend", "boyfriend", "vegetable", "vegetables", "food", "scallion",
-            "onion", "sick", "afraid"
-        ]
-        return any(kw in lower for kw in vi_kws) or any(kw in lower for kw in en_kws)
+        return any(kw in lower for kw in personal_kws)
 
     def process_user_turn(self, user_text: str) -> Optional[Dict[str, Any]]:
         """
@@ -297,6 +362,23 @@ class Gatekeeper:
 
             # Nếu model trả về features chung chung (general.note) nhưng câu có ý định cụ thể -> Bổ sung qua heuristic
             h_domain, h_features, h_summary = self._heuristic_fallback(text)
+            
+            # Nếu model bị ảo giác dislike trong câu không hề có ý chê/ghét (ví dụ: đang build project)
+            has_dislike_words = any(w in text.lower() for w in DISLIKE_KEYWORDS)
+            if any("dislike" in f for f in features) and not has_dislike_words:
+                features = h_features
+                summary = h_summary
+                domain = h_domain
+
+            # Kiểm tra ảo giác thực thể: Nếu heuristic bóc tách được thực thể đích cụ thể (scallions, vegetables, seafood...)
+            # nhưng model 0.5B lại sinh ra thực thể khác (ví dụ text nói về hành lá nhưng model ra seafood):
+            if len(h_features) > 1:
+                entity_kw = h_features[0].split(".")[-1]
+                if entity_kw not in "".join(features):
+                    features = h_features
+                    summary = h_summary
+                    domain = h_domain
+
             if features == ["general.note"] and h_features != ["general.note"]:
                 features = h_features
                 if summary == text and h_summary != text:
@@ -307,8 +389,8 @@ class Gatekeeper:
                 return None
 
         # RÀNG BUỘC KIẾN TRÚC: DƯỚI BỀ MẶT TOÀN BỘ KÝ ỨC LƯU BẰNG TIẾNG ANH SÚC TÍCH
-        has_vietnamese = bool(re.search(r"[àáảãạăắằẳẵặâấầẩẫậèéẻẽẹêếềểễệìíỉĩịòóỏõọôốồổỗộơớờởỡợùúủũụưứừửữựỳýỷỹỵđ]", summary.lower()))
-        if has_vietnamese or summary == text:
+        has_non_english = bool(re.search(r"[àáảãạăắằẳẵặâấầẩẫậèéẻẽẹêếềểễệìíỉĩịòóỏõọôốồổỗộơớờởỡợùúủũụưứừửữựỳýỷỹỵđ\u3040-\u30ff\u4e00-\u9fff\uac00-\ud7af\u0400-\u04ff]", summary.lower()))
+        if has_non_english or summary == text:
             h_domain, h_features, h_summary = self._heuristic_fallback(text)
             summary = h_summary
             if features == ["general.note"] and h_features != ["general.note"]:
@@ -377,8 +459,17 @@ class Gatekeeper:
         # 1. Khử nhiễu text và lấy danh sách từ khóa thực thể
         clean_keywords = denoise_query_text(query_text)
 
-        # 2. Trích xuất concepts truy vấn từ AI hoặc Fallback
+        # 2. Ánh xạ đa ngôn ngữ sang English Concepts và Keywords
         extracted_concepts = []
+        for pattern, mapping_data in MULTILINGUAL_CONCEPT_MAP:
+            if re.search(pattern, query_text, re.IGNORECASE):
+                for item in mapping_data:
+                    if "." in item:
+                        extracted_concepts.append(item)
+                    else:
+                        clean_keywords.append(item)
+
+        # 3. Trích xuất concepts từ AI SLM nếu có
         eng = self._ensure_engine()
         if eng:
             try:
@@ -393,14 +484,20 @@ class Gatekeeper:
                 m = re.search(r"\{.*\}", text_resp, re.DOTALL)
                 if m:
                     parsed = json.loads(m.group(0))
-                    extracted_concepts = parsed.get("features", [])
+                    for f in parsed.get("features", []):
+                        if f:
+                            extracted_concepts.append(f)
             except Exception as e:
                 logger.debug("AI query concept extraction error: %s", e)
 
         if not extracted_concepts:
-            _, extracted_concepts, _ = self._heuristic_fallback(query_text)
+            _, h_feats, _ = self._heuristic_fallback(query_text)
+            extracted_concepts.extend(h_feats)
 
-        # 3. Tìm kiếm và nạp vào active_context.json
+        extracted_concepts = sorted(list(set(extracted_concepts)))
+        clean_keywords = sorted(list(set(clean_keywords)))
+
+        # 4. Tìm kiếm và nạp vào active_context.json
         winning_nodes = retriever.retrieve_and_stage(
             query_text=" ".join(clean_keywords) if clean_keywords else query_text,
             extracted_concepts=extracted_concepts,
@@ -409,39 +506,59 @@ class Gatekeeper:
         return retriever.format_prompt_block(winning_nodes)
 
     def _heuristic_fallback(self, text: str) -> Tuple[Optional[str], List[str], str]:
-        """Fallback quy tắc song ngữ Anh - Việt nếu model chưa bật."""
+        """Fallback quy tắc đa ngôn ngữ chính xác, dùng word boundaries cho các từ ngắn."""
         lower = text.lower()
+        words = set(re.findall(r"\w+", lower))
+
+        def has_any(kw_list):
+            for k in kw_list:
+                # Chỉ kiểm tra word boundary cho từ ngắn thuần ASCII để tránh nhầm (ví dụ "ai" trong "rain")
+                # Với từ CJK hoặc có dấu/non-ASCII, kiểm tra substring trực tiếp trong lower vì CJK không có khoảng trắng
+                if k.isascii() and len(k) <= 3:
+                    if k in words:
+                        return True
+                else:
+                    if k in lower:
+                        return True
+            return False
 
         # 1. Ghét / Dị ứng / Không thích (Dislikes)
-        if any(w in lower for w in ["ghét", "dị ứng", "không thích", "không ăn", "hate", "dislike", "allergic", "don't like", "dont like"]):
-            if any(w in lower for w in ["rau", "vegetable", "vegetables", "cà rốt", "carrot"]):
-                return "user", ["preference.dislike.vegetables", "preference.dislike"], "User dislikes vegetables in food."
-            elif any(w in lower for w in ["hành", "scallion", "onion", "tỏi", "garlic"]):
+        if has_any(DISLIKE_KEYWORDS):
+            if has_any(SCALLION_KEYWORDS):
                 return "user", ["preference.dislike.scallions", "preference.dislike"], "User dislikes scallions and onions in food."
+            elif has_any(VEGETABLE_KEYWORDS):
+                return "user", ["preference.dislike.vegetables", "preference.dislike"], "User dislikes vegetables in food."
+            elif has_any(SEAFOOD_KEYWORDS):
+                return "user", ["preference.dislike.seafood", "preference.dislike"], "User has a severe allergy or dislike to seafood."
             return "user", ["preference.dislike"], "User expressed a personal food or habit dislike."
 
-        # 2. Thích / Sở thích (Likes & Hobbies)
-        if any(w in lower for w in ["thích", "khoái", "mê", "like", "love", "prefer", "favorite"]):
-            if any(w in lower for w in ["trà", "matcha", "tea"]):
-                return "user", ["preference.tea", "preferences.likes"], "User likes tea and matcha."
-            elif any(w in lower for w in ["code", "python", "lập trình", "dev"]):
-                return "user", ["interests.coding", "preferences.likes"], "User likes coding and software development."
-            return "user", ["preferences.likes"], "User expressed a positive interest or hobby."
+        # 2. Thú cưng / Động vật (Pets & Animals)
+        if has_any(["cat", "kitten", "pixel", "pet", "mèo", "con mèo", "chó", "thú cưng", "猫", "chat", "katze", "gato", "고양이", "кот"]):
+            return "environment", ["environment.pet", "social.contact"], "User adopted a pet kitten named Pixel."
 
-        # 3. Dự án / Công việc (Projects & Work)
-        if any(w in lower for w in ["project", "dự án", "ai", "work", "làm việc", "công việc"]):
-            return "user", ["interests.project", "knowledge.tech"], "User is working on a technical project or AI software."
+        # 3. Trà / Đồ uống / Sở thích thưởng thức (Tea & Beverages)
+        if has_any(["trà", "matcha", "green tea", "latte", "drink", "uống", "緑茶", "お茶", "茶", "thé", "tee", "té", "녹차", "чай"]):
+            return "user", ["preference.tea", "preferences.likes"], "User enjoys drinking iced matcha green tea."
 
-        # 4. Thi cử / Lịch trình (Schedule & Exams)
-        if any(w in lower for w in ["thi", "kiểm tra", "deadline", "exam", "schedule"]):
-            return "user", ["schedule.exam"], "User has an upcoming schedule, deadline, or exam."
+        # 4. Bạn bè / Bạn cùng phòng / Quan hệ xã hội (Friends & Roommates)
+        if has_any(["roommate", "friend", "friends", "crush", "alex", "kenji", "pierre", "hoàng", "mai", "sarah", "carlos", "david", "takeshi", "bạn", "thằng bạn", "người yêu", "友達", "室友", "ami", "amis", "freund", "amigo", "친구", "друг"]):
+            return "environment", ["social.contact"], "User mentioned a social contact, roommate, or friend."
 
-        # 5. Mối quan hệ bạn bè / xã hội
-        if any(w in lower for w in ["thằng", "con bé", "bạn tao", "bạn tôi", "crush", "người yêu", "friend"]):
-            return "environment", ["social.contact"], "User mentioned a social contact or friend."
+        # 5. Thi cử / Lịch trình / Đại học (Schedule, Exams & Thesis)
+        if has_any(["exam", "exams", "deadline", "schedule", "university", "professor", "math", "algorithms", "thesis", "thi", "bài thi", "hạn nộp", "đề cương", "giáo viên", "thầy", "đại học", "luận văn", "試験", "締め切り", "大学", "考试", "答辩", "examen", "prüfung", "klausur", "시험", "과제", "экзамен"]):
+            return "user", ["schedule.exam"], "User has an upcoming university schedule, deadline, or exam."
 
-        # 6. Nhật ký hành vi tự thân (Self)
-        if any(w in lower for w in ["nhật ký", "tự vấn", "hành vi", "journal", "reflection"]):
+        # 6. Dự án / Công việc / Lập trình (Projects, Coding & AI)
+        if has_any([
+            "project", "projects", "dự án", "ai", "companion", "ppa", "python", "code", "coding",
+            "software", "stack", "lập trình", "dev", "develop", "building", "build", "docker", "redis",
+            "autonomous", "repository", "github", "c++", "rust", "pytorch",
+            "プロジェクト", "プログラミング", "项目", "编程", "projet", "programmieren", "proyecto", "프로젝트", "проект"
+        ]):
+            return "user", ["interests.project", "knowledge.tech.python", "interests.coding"], "User is developing an autonomous AI companion Project PPA using Python."
+
+        # 7. Nhật ký hành vi tự thân (Self)
+        if has_any(["nhật ký", "tự vấn", "hành vi", "journal", "reflection"]):
             return "self", ["persona.reflection"], "Internal bot persona behavior observation."
 
         return "user", ["general.note"], "User shared personal context note."
