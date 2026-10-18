@@ -254,8 +254,13 @@ class Gatekeeper:
         if eng:
             try:
                 system_prompt = (
-                    "You are the Gateway Engine. Analyze the conversation, extract normalized English features, "
-                    "decide the memory domain (user, environment, knowledge, self), or output remember: false."
+                    "You are the Gateway Memory Engine. Your job is to analyze the conversation and output pure JSON.\n"
+                    "CRITICAL RULES:\n"
+                    "1. The 'summary' field MUST ALWAYS BE IN CONCISE ENGLISH, regardless of what language the user speaks. "
+                    "Write exactly 1 factual English sentence (e.g., 'User dislikes vegetables in food.', 'User is developing Project PPA.').\n"
+                    "2. The 'features' list must contain canonical normalized English concepts (e.g., ['preference.dislike.vegetables', 'preference.dislike']).\n"
+                    "3. 'domain' must be one of: 'user', 'knowledge', 'environment', 'self'.\n"
+                    "4. If trivial chitchat with no personal/factual value, output {\"remember\": false}."
                 )
                 short_assistant = (assistant_text or 'Understood.').strip()[:300]
                 user_msg = f"[Time: {chronos['date']} {chronos['time']}, {chronos['weekday']}, {chronos['circadian_state']}]\nUser: {text}\nAssistant: {short_assistant}"
@@ -300,6 +305,14 @@ class Gatekeeper:
             domain, features, summary = self._heuristic_fallback(text)
             if not domain:
                 return None
+
+        # RÀNG BUỘC KIẾN TRÚC: DƯỚI BỀ MẶT TOÀN BỘ KÝ ỨC LƯU BẰNG TIẾNG ANH SÚC TÍCH
+        has_vietnamese = bool(re.search(r"[àáảãạăắằẳẵặâấầẩẫậèéẻẽẹêếềểễệìíỉĩịòóỏõọôốồổỗộơớờởỡợùúủũụưứừửữựỳýỷỹỵđ]", summary.lower()))
+        if has_vietnamese or summary == text:
+            h_domain, h_features, h_summary = self._heuristic_fallback(text)
+            summary = h_summary
+            if features == ["general.note"] and h_features != ["general.note"]:
+                features = h_features
 
         if domain not in DOMAINS:
             domain = "user"
@@ -405,7 +418,7 @@ class Gatekeeper:
                 return "user", ["preference.dislike.vegetables", "preference.dislike"], "User dislikes vegetables in food."
             elif any(w in lower for w in ["hành", "scallion", "onion", "tỏi", "garlic"]):
                 return "user", ["preference.dislike.scallions", "preference.dislike"], "User dislikes scallions and onions in food."
-            return "user", ["preference.dislike"], f"User dislike preference: {text}"
+            return "user", ["preference.dislike"], "User expressed a personal food or habit dislike."
 
         # 2. Thích / Sở thích (Likes & Hobbies)
         if any(w in lower for w in ["thích", "khoái", "mê", "like", "love", "prefer", "favorite"]):
@@ -413,25 +426,25 @@ class Gatekeeper:
                 return "user", ["preference.tea", "preferences.likes"], "User likes tea and matcha."
             elif any(w in lower for w in ["code", "python", "lập trình", "dev"]):
                 return "user", ["interests.coding", "preferences.likes"], "User likes coding and software development."
-            return "user", ["preferences.likes"], f"User likes: {text}"
+            return "user", ["preferences.likes"], "User expressed a positive interest or hobby."
 
         # 3. Dự án / Công việc (Projects & Work)
         if any(w in lower for w in ["project", "dự án", "ai", "work", "làm việc", "công việc"]):
-            return "user", ["interests.project", "knowledge.tech"], f"User working on project: {text}"
+            return "user", ["interests.project", "knowledge.tech"], "User is working on a technical project or AI software."
 
         # 4. Thi cử / Lịch trình (Schedule & Exams)
         if any(w in lower for w in ["thi", "kiểm tra", "deadline", "exam", "schedule"]):
-            return "user", ["schedule.exam"], f"User schedule/exam: {text}"
+            return "user", ["schedule.exam"], "User has an upcoming schedule, deadline, or exam."
 
         # 5. Mối quan hệ bạn bè / xã hội
         if any(w in lower for w in ["thằng", "con bé", "bạn tao", "bạn tôi", "crush", "người yêu", "friend"]):
-            return "environment", ["social.contact"], f"Social entity: {text}"
+            return "environment", ["social.contact"], "User mentioned a social contact or friend."
 
         # 6. Nhật ký hành vi tự thân (Self)
         if any(w in lower for w in ["nhật ký", "tự vấn", "hành vi", "journal", "reflection"]):
-            return "self", ["persona.reflection"], text
+            return "self", ["persona.reflection"], "Internal bot persona behavior observation."
 
-        return "user", ["general.note"], text
+        return "user", ["general.note"], "User shared personal context note."
 
 
 gatekeeper = Gatekeeper()
