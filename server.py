@@ -134,6 +134,17 @@ from MemoryModule import vault, decay_engine, gatekeeper, graph_optimizer
 MEMORY_LOG = logging.getLogger("memory")
 
 
+def memory_process_frontdoor(user_text):
+    """Ngay khi ấn Enter: Bóc tách và định tuyến ký ức trước khi LLM recall."""
+    if STATE.get("private"):
+        return None
+    try:
+        return gatekeeper.process_user_turn(user_text)
+    except Exception as e:
+        MEMORY_LOG.warning("memory_process_frontdoor failed: %s", e)
+        return None
+
+
 def memory_capture(user_text, assistant_text):
     """Save memorable facts into Memory/ vaults via Gatekeeper."""
     if STATE.get("private"):
@@ -598,6 +609,9 @@ def enforce_time_answer(user_text, response, time_question):
 
 def _build_messages(user_text, time_question):
     """system prompt + history + (recall memory) + user message with a time stamp."""
+    # Front-door ingestion: xử lý thông tin đầu vào ngay khi ấn Enter trước khi recall
+    memory_process_frontdoor(user_text)
+
     messages = [{"role": "system", "content": build_system_prompt()}] + STATE["history"]
     facts = tdai_recall(user_text)     # gateway down → silently []
     if facts:

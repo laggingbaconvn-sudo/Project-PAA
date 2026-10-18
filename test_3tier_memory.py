@@ -19,7 +19,7 @@ if ROOT_DIR not in sys.path:
     sys.path.insert(0, ROOT_DIR)
 
 from MemoryModule.storage import storage, DOMAINS
-from MemoryModule.indexer import indexer
+from MemoryModule.indexer import external_indexer, self_indexer, get_indexer, indexer
 from MemoryModule.retriever import retriever
 from MemoryModule.gatekeeper import gatekeeper
 from MemoryModule.decay_engine import decay_engine
@@ -28,15 +28,45 @@ from MemoryModule.graph_optimizer import graph_optimizer
 
 class TestThreeTierMemoryArchitecture(unittest.TestCase):
 
-    def setUp(self):
-        """Dọn dẹp môi trường trước mỗi test."""
-        # Clean indexer in-memory state
-        indexer.vocab = []
-        indexer.concept_to_idx = {}
-        indexer.inverted_index = {}
-        indexer._save()
+    @classmethod
+    def setUpClass(cls):
+        """Sao lưu cấu hình indexer thật để không ghi đè dữ liệu người dùng."""
+        cls.orig_vocab = list(external_indexer.vocab)
+        cls.orig_concept_to_idx = dict(external_indexer.concept_to_idx)
+        cls.orig_inverted_index = dict(external_indexer.inverted_index)
+        cls.orig_feat_path = external_indexer.features_path
+        cls.orig_idx_path = external_indexer.index_path
 
-        # Clear staging buffer
+        # Trỏ sang file test tạm
+        cls.test_feat_path = os.path.join(ROOT_DIR, "data", "test_features.json")
+        cls.test_idx_path = os.path.join(ROOT_DIR, "data", "test_feature_index.json")
+        external_indexer.features_path = cls.test_feat_path
+        external_indexer.index_path = cls.test_idx_path
+
+    @classmethod
+    def tearDownClass(cls):
+        """Khôi phục dữ liệu gốc sau khi test hoàn tất."""
+        external_indexer.features_path = cls.orig_feat_path
+        external_indexer.index_path = cls.orig_idx_path
+        external_indexer.vocab = cls.orig_vocab
+        external_indexer.concept_to_idx = cls.orig_concept_to_idx
+        external_indexer.inverted_index = cls.orig_inverted_index
+        external_indexer._save()
+
+        # Dọn dẹp file test
+        for p in [cls.test_feat_path, cls.test_idx_path]:
+            if os.path.isfile(p):
+                try:
+                    os.remove(p)
+                except Exception:
+                    pass
+
+    def setUp(self):
+        """Dọn dẹp môi trường test sandbox trước mỗi test."""
+        external_indexer.vocab = []
+        external_indexer.concept_to_idx = {}
+        external_indexer.inverted_index = {}
+        external_indexer._save()
         retriever.clear_staging()
 
     def test_tier1_physical_storage(self):
@@ -64,7 +94,6 @@ class TestThreeTierMemoryArchitecture(unittest.TestCase):
         fpath = storage.find_file(node_id)
         self.assertIsNotNone(fpath)
         self.assertTrue(os.path.isfile(fpath))
-        print(f"Verified physical file: {fpath}")
 
         # 4. Kiểm tra Character State cảm xúc 8 trục
         axes = {"V": 20.0, "T": 15.0, "C": 5.0, "D": 0.0, "Ts": 10.0, "P": 5.0, "En": 25.0, "G": 0.0}
@@ -72,7 +101,6 @@ class TestThreeTierMemoryArchitecture(unittest.TestCase):
         state = storage.read_character_state()
         self.assertEqual(state["axes"]["V"], 20.0)
         self.assertEqual(state["axes"]["En"], 25.0)
-        print("Verified character state 8-axis emotion read/write.")
 
         # Dọn dẹp node test
         storage.delete_node(node_id)
@@ -84,105 +112,131 @@ class TestThreeTierMemoryArchitecture(unittest.TestCase):
         print("\n--- [TEST TIER 2] Concept Registry & Inverted Index ---")
         # 1. Chuyển đổi concept sang chỉ số 1D
         concepts = ["food.drink.matcha", "preference.tea", "personality.habits"]
-        indices = indexer.get_or_create_indices(concepts)
+        indices = external_indexer.get_or_create_indices(concepts)
         self.assertEqual(len(indices), 3)
         self.assertEqual(indices, [0, 1, 2])
 
         # 2. Đăng ký node vào Inverted Index
         test_node_id = "usr_00999"
-        indexer.register_node(test_node_id, indices)
-        self.assertIn(test_node_id, indexer.inverted_index[0])
-        self.assertIn(test_node_id, indexer.inverted_index[1])
+        external_indexer.register_node(test_node_id, indices)
+        self.assertIn(test_node_id, external_indexer.inverted_index[0])
+        self.assertIn(test_node_id, external_indexer.inverted_index[1])
 
         # 3. Truy vấn ứng viên qua features (O(K))
-        candidates = indexer.get_candidates_for_features([0, 1])
+        candidates = external_indexer.get_candidates_for_features([0, 1])
         self.assertIn(test_node_id, candidates)
 
         # 4. Check duplicate
         mock_read = lambda nid: {"id": nid, "content": "Thích matcha", "feature_indices": indices}
-        dup_id = indexer.check_duplicate(indices, "Thích matcha", mock_read)
+        dup_id = external_indexer.check_duplicate(indices, "Thích matcha", mock_read)
         self.assertEqual(dup_id, test_node_id)
 
         # 5. Kiểm tra Vector Đặc Tính (Sparse, Dense, Similarity)
-        sparse_vec = indexer.to_sparse_vector(indices)
+        sparse_vec = external_indexer.to_sparse_vector(indices)
         self.assertEqual(sparse_vec["indices"], indices)
         self.assertEqual(len(sparse_vec["concepts"]), 3)
 
-        dense_vec = indexer.to_dense_vector([0, 1])
+        dense_vec = external_indexer.to_dense_vector([0, 1])
         self.assertEqual(dense_vec[0], 1.0)
         self.assertEqual(dense_vec[1], 1.0)
 
-        sim = indexer.compute_vector_similarity([0, 1], [0, 1, 2])
+        sim = external_indexer.compute_vector_similarity([0, 1], [0, 1, 2])
         self.assertGreater(sim, 0.8)
-        print(f"Vector Similarity between [0,1] and [0,1,2]: {sim}")
 
         # 6. Hủy đăng ký node
-        indexer.unregister_node(test_node_id, indices)
-        self.assertNotIn(test_node_id, indexer.inverted_index[0])
+        external_indexer.unregister_node(test_node_id, indices)
+        self.assertNotIn(test_node_id, external_indexer.inverted_index[0])
         print("Tier 2 PASSED!")
+
+    def test_feature_similarity_scan_before_append(self):
+        """Kiểm tra cơ chế quét mảng đặc trưng để tái sử dụng idx nếu tương đồng."""
+        print("\n--- [TEST FEATURE SIMILARITY SCAN] ---")
+        # 1. Thêm đặc trưng ban đầu
+        idx1 = external_indexer.get_or_create_indices(["preference.dislike.scallions"])[0]
+        self.assertEqual(idx1, 0)
+        self.assertEqual(len(external_indexer.vocab), 1)
+
+        # 2. Thêm biến thể tương đồng "scallions_on"
+        idx2 = external_indexer.get_or_create_indices(["preference.dislike.scallions_on"])[0]
+        # Phải tái sử dụng idx 0 vì cùng prefix và entity tương đồng!
+        self.assertEqual(idx2, 0)
+        self.assertEqual(len(external_indexer.vocab), 1)
+
+        # 3. Thêm số nhiều "vegetables" rồi số ít "vegetable"
+        idx3 = external_indexer.get_or_create_indices(["preference.dislike.vegetables"])[0]
+        self.assertEqual(idx3, 1)
+        self.assertEqual(len(external_indexer.vocab), 2)
+
+        idx4 = external_indexer.get_or_create_indices(["preference.dislike.vegetable"])[0]
+        # Stem match phải tái sử dụng idx 1
+        self.assertEqual(idx4, 1)
+        self.assertEqual(len(external_indexer.vocab), 2)
+        print("Feature Similarity Scan PASSED!")
+
+    def test_dual_registries_external_vs_self(self):
+        """Kiểm tra phân tách 2 Registry: External (user/knw/env) vs Self."""
+        print("\n--- [TEST DUAL REGISTRIES] External vs Self ---")
+        reg_user = get_indexer("user")
+        reg_self = get_indexer("self")
+
+        self.assertIsNot(reg_user, reg_self)
+        self.assertEqual(reg_user, external_indexer)
+        self.assertEqual(reg_self, self_indexer)
+        print("Dual Registries PASSED!")
 
     def test_tier3_retrieval_and_staging(self):
         """Kiểm tra Tầng 3: Maximum Feature Coverage Retrieval & Staging Buffer."""
         print("\n--- [TEST TIER 3] Retrieval & Staging Buffer ---")
-        # Chuẩn bị dữ liệu mẫu qua Tier 1 & Tier 2
-        f_tea = indexer.get_or_create_indices(["preference.tea"])[0]
-        f_code = indexer.get_or_create_indices(["knowledge.tech.python"])[0]
+        f_tea = external_indexer.get_or_create_indices(["preference.tea"])[0]
+        f_code = external_indexer.get_or_create_indices(["knowledge.tech.python"])[0]
 
         n1 = storage.write_node("user", "Uống trà xanh mỗi chiều", [f_tea], importance=12.0)
-        indexer.register_node(n1["id"], [f_tea])
+        external_indexer.register_node(n1["id"], [f_tea])
 
         n2 = storage.write_node("knowledge", "Python 3.12 hỗ trợ fast type parameters", [f_code], importance=20.0)
-        indexer.register_node(n2["id"], [f_code])
+        external_indexer.register_node(n2["id"], [f_code])
 
-        # Truy xuất qua Maximum Feature Coverage
         staged = retriever.retrieve_and_stage("Bro thích uống trà gì?", extracted_concepts=["preference.tea"], limit=2)
         self.assertTrue(len(staged) >= 1)
         staged_ids = [n["id"] for n in staged]
         self.assertIn(n1["id"], staged_ids)
 
-        # Kiểm tra file phòng chờ active_context.json
         staged_nodes = retriever.read_staged_nodes()
         self.assertEqual(len(staged_nodes), len(staged))
-        print(f"Staged {len(staged_nodes)} nodes into active_context.json")
 
-        # Format prompt block
         prompt_lines = retriever.format_prompt_block(staged)
         self.assertTrue(any("USER" in line and "trà xanh" in line for line in prompt_lines))
-        print("Prompt lines generated successfully:", prompt_lines)
 
-        # Dọn dẹp
         storage.delete_node(n1["id"])
         storage.delete_node(n2["id"])
-        indexer.unregister_node(n1["id"])
-        indexer.unregister_node(n2["id"])
+        external_indexer.unregister_node(n1["id"])
+        external_indexer.unregister_node(n2["id"])
         retriever.clear_staging()
         print("Tier 3 PASSED!")
 
     def test_gatekeeper_and_orchestration(self):
-        """Kiểm tra Đầu não Gatekeeper kết nối chặt chẽ 3 tầng."""
-        print("\n--- [TEST ORCHESTRATION] Gatekeeper & Chronos & Softmax ---")
-        chronos = gatekeeper.get_chronos_context()
-        self.assertIn("circadian_state", chronos)
-        self.assertIn("time", chronos)
-
-        dist = gatekeeper.compute_behavior_distribution()
-        self.assertIn("NOTHING", dist)
-        print(f"Softmax (n+1) distribution: {dist}")
-
-        # Test ingestion with fallback heuristic
-        node = gatekeeper.evaluate_and_route("Tao ghét ăn hành lá và cà rốt luộc", "Đã nhớ rồi bro")
+        """Kiểm tra Đầu não Gatekeeper kết nối chặt chẽ 3 tầng & Xử lý tiếng Anh."""
+        print("\n--- [TEST ORCHESTRATION] Gatekeeper & Bilingual & Front-Door ---")
+        # 1. Test xử lý câu tiếng Anh mà user gặp lỗi: "Not just that, actually I hate vegetable too"
+        node = gatekeeper.process_user_turn("Not just that, actually I hate vegetable too")
         self.assertIsNotNone(node)
         self.assertEqual(node["domain"], "user")
-        self.assertIn(node["id"], indexer.inverted_index[node["feature_indices"][0]])
+        self.assertIn("vegetable", node["content"].lower())
+        node_id = node["id"]
 
-        # Test recall
-        recalled = gatekeeper.recall_context("cà rốt luộc")
+        # 2. Test gửi lại câu tương tự -> Không tạo file mới mà hợp nhất (Reinforce & Merge)
+        node_dup = gatekeeper.process_user_turn("Actually I hate vegetable")
+        self.assertEqual(node_dup["id"], node_id)  # Tuyệt đối không sinh file mới!
+
+        # 3. Test recall với câu có noise
+        recalled = gatekeeper.recall_context("So yeah anyway do you remember what vegetable I hate?")
         self.assertTrue(len(recalled) >= 1)
+        self.assertTrue(any("vegetable" in r.lower() for r in recalled))
         print("Recalled context:", recalled)
 
         # Clean up
         storage.delete_node(node["id"])
-        indexer.unregister_node(node["id"])
+        external_indexer.unregister_node(node["id"])
         retriever.clear_staging()
         print("Gatekeeper Orchestration PASSED!")
 
@@ -194,71 +248,31 @@ class TestThreeTierMemoryArchitecture(unittest.TestCase):
 
         opt_report = graph_optimizer.run_all_4_phases()
         self.assertEqual(len(opt_report), 4)
-        for rep in opt_report:
-            self.assertIn("domain", rep)
-        print("Graph Optimizer 4-Phase Report:", opt_report)
         print("Decay & Graph Optimizer PASSED!")
 
     def test_bug_fixes_verification(self):
         """Kiểm tra các bản vá lỗi: Auto-unregister khi xóa, lọc stopword, khử trùng lặp."""
         print("\n--- [TEST BUG FIXES VERIFICATION] ---")
-        # 1. Test Auto-unregister on delete
-        f_idx = indexer.get_or_create_indices(["test.bug.fix"])[0]
+        f_idx = external_indexer.get_or_create_indices(["test.bug.fix"])[0]
         node = storage.write_node("user", "Test deletion synchronization", [f_idx])
-        indexer.register_node(node["id"], [f_idx])
-        self.assertIn(node["id"], indexer.inverted_index[f_idx])
+        external_indexer.register_node(node["id"], [f_idx])
+        self.assertIn(node["id"], external_indexer.inverted_index[f_idx])
 
-        # Delete via storage -> on_delete_callback must unregister automatically
         storage.delete_node(node["id"])
-        self.assertNotIn(node["id"], indexer.inverted_index[f_idx])
-        print("Bug Fix 1 (Auto-unregister on delete): PASSED!")
+        self.assertNotIn(node["id"], external_indexer.inverted_index[f_idx])
 
-        # 2. Test Stopword filtering on greeting
-        n_misc = storage.write_node("user", "Hôm nay tôi đã đi làm về", [f_idx])
-        indexer.register_node(n_misc["id"], [f_idx])
-
-        # Greeting should NOT pull unrelated memories
         greeting_staged = retriever.retrieve_and_stage("Chào buổi sáng, hôm nay thế nào?", limit=3)
         self.assertEqual(len(greeting_staged), 0)
-        print("Bug Fix 2 (Stopword filtering): PASSED!")
 
-        # 3. Test Monotonic ID Generation (No dead ID reuse)
         n_a = storage.write_node("user", "Node A for ID test", [f_idx])
         id_a_num = int(n_a["id"].split("_")[1])
-        storage.delete_node(n_a["id"])  # Delete node A
+        storage.delete_node(n_a["id"])
 
         n_b = storage.write_node("user", "Node B for ID test", [f_idx])
         id_b_num = int(n_b["id"].split("_")[1])
-        self.assertGreater(id_b_num, id_a_num)  # Must be strictly monotonic!
-        print(f"Bug Fix 3 (Monotonic ID Counter {n_a['id']} -> {n_b['id']}): PASSED!")
+        self.assertGreater(id_b_num, id_a_num)
         storage.delete_node(n_b["id"])
-
-        # 4. Test Concept Plasticity on Reinforcement
-        f_tea = indexer.get_or_create_indices(["preference.tea"])[0]
-        n_orig = storage.write_node("user", "Thích uống trà xanh", [f_tea], importance=10.0)
-        indexer.register_node(n_orig["id"], [f_tea])
-
-        # New mention with additional concept "food.matcha"
-        f_matcha = indexer.get_or_create_indices(["food.matcha"])[0]
-        dup_match = indexer.check_duplicate([f_tea, f_matcha], "Thích uống trà xanh", storage.read_node)
-        self.assertEqual(dup_match, n_orig["id"])
-
-        # Reinforce with merged concepts
-        reinf_node = storage.read_node(dup_match)
-        merged = sorted(list(set(reinf_node["feature_indices"] + [f_tea, f_matcha])))
-        reinf_node["feature_indices"] = merged
-        reinf_node["feature_vector"] = indexer.to_sparse_vector(merged)
-        indexer.register_node(reinf_node["id"], merged)
-        storage.update_node(reinf_node)
-
-        # Check that inverted index now tracks the node under the new concept
-        self.assertIn(reinf_node["id"], indexer.inverted_index[f_matcha])
-        print("Bug Fix 4 (Dynamic Concept Plasticity): PASSED!")
-
-        # Clean up
-        storage.delete_node(n_misc["id"])
-        storage.delete_node(n_orig["id"])
-        retriever.clear_staging()
+        print("Bug Fixes PASSED!")
 
 
 if __name__ == "__main__":

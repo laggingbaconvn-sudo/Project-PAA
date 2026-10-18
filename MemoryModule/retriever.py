@@ -17,7 +17,7 @@ import threading
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Set, Tuple
 
-from MemoryModule.indexer import indexer, normalize_concept
+from MemoryModule.indexer import external_indexer, indexer, normalize_concept, self_indexer
 from MemoryModule.storage import storage
 
 ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -31,6 +31,17 @@ VIETNAMESE_STOPWORDS = {
     "chúng", "mình", "nó", "họ", "gì", "nào", "sao", "thế", "đâu", "ai", "không",
     "chưa", "rồi", "rất", "quá", "lắm", "nhé", "nha", "ạ", "ơi", "ê", "ủa", "alo",
     "chào", "hello", "hi", "bye", "xem", "nói", "nghe", "biết", "muốn", "thấy"
+}
+
+ENGLISH_STOPWORDS = {
+    "i", "me", "my", "myself", "we", "our", "you", "your", "he", "him", "she",
+    "her", "it", "its", "they", "them", "what", "which", "who", "whom", "this",
+    "that", "these", "those", "am", "is", "are", "was", "were", "be", "been",
+    "being", "have", "has", "had", "do", "does", "did", "a", "an", "the", "and",
+    "but", "if", "or", "because", "as", "until", "while", "of", "at", "by", "for",
+    "with", "about", "into", "through", "during", "before", "after", "to", "from",
+    "in", "out", "on", "off", "then", "here", "there", "when", "where", "why",
+    "how", "all", "any", "so", "than", "too", "very", "can", "will", "just"
 }
 
 
@@ -66,32 +77,40 @@ class MemoryRetriever:
         """
         query_indices: List[int] = []
 
-        # 1. Chuyển đổi extracted_concepts thành feature indices
+        # 1. Chuyển đổi extracted_concepts thành feature indices (hỗ trợ cả tìm kiếm tương đồng)
         if extracted_concepts:
             for c in extracted_concepts:
                 norm_c = normalize_concept(c)
-                idx = indexer.concept_to_idx.get(norm_c)
+                idx = external_indexer.concept_to_idx.get(norm_c)
+                if idx is None:
+                    idx = external_indexer.find_similar_concept(norm_c)
                 if idx is not None:
                     query_indices.append(idx)
 
         # 2. Hoặc bóc tách từ khóa tự động nếu chưa có concepts
         if not query_indices and query_text:
             raw_words = re.findall(r"\w+", query_text.lower())
-            meaningful_words = [w for w in raw_words if len(w) >= 2 and w not in VIETNAMESE_STOPWORDS]
+            meaningful_words = [
+                w for w in raw_words
+                if len(w) >= 2 and w not in VIETNAMESE_STOPWORDS and w not in ENGLISH_STOPWORDS
+            ]
             for word in meaningful_words:
                 # Kiểm tra xem từ đó có trùng với concept nào trong vocab không
-                for concept, idx in indexer.concept_to_idx.items():
+                for concept, idx in external_indexer.concept_to_idx.items():
                     if word in concept.split("."):
                         query_indices.append(idx)
 
         query_indices = list(set(query_indices))
 
         # 3. Lấy ứng viên qua Inverted Index (hoàn toàn bỏ qua O(N))
-        candidates_ids = indexer.get_candidates_for_features(query_indices)
+        candidates_ids = external_indexer.get_candidates_for_features(query_indices)
         if not candidates_ids and query_text:
             # Fallback 1: Text search nếu query chứa thực thể cụ thể (tên, món ăn, đồ vật)
             raw_words = re.findall(r"\w+", query_text.lower())
-            meaningful_keywords = [w for w in raw_words if len(w) >= 2 and w not in VIETNAMESE_STOPWORDS]
+            meaningful_keywords = [
+                w for w in raw_words
+                if len(w) >= 2 and w not in VIETNAMESE_STOPWORDS and w not in ENGLISH_STOPWORDS
+            ]
             if meaningful_keywords:
                 matched_cands: Set[str] = set()
                 for n in storage.list_nodes():
@@ -118,7 +137,10 @@ class MemoryRetriever:
         scored_nodes: List[Tuple[float, Dict[str, Any]]] = []
         target_set = set(query_indices)
         q_clean_words = (
-            [w for w in re.findall(r"\w+", query_text.lower()) if len(w) >= 2 and w not in VIETNAMESE_STOPWORDS]
+            [
+                w for w in re.findall(r"\w+", query_text.lower())
+                if len(w) >= 2 and w not in VIETNAMESE_STOPWORDS and w not in ENGLISH_STOPWORDS
+            ]
             if query_text else []
         )
 
@@ -136,45 +158,40 @@ class MemoryRetriever:
                 continue
 
             # Công thức tính điểm hội tụ kết hợp Vector Similarity
-            vec_sim = indexer.compute_vector_similarity(query_indices, list(node_feats))
+            vec_sim = external_indexer.compute_vector_similarity(query_indices, list(node_feats))
             score = (vec_sim * 8.0) + (overlap * 2.0)
-            if imp <= -1000:
-                score += 100.0  # Anchor bất tử luôn được ưu tiên
-            else:
-                score += math.log(max(1.0, imp))
 
-            # Bonus điểm nếu nội dung node chứa từ khóa trực tiếp của query_text
+            # Keyword bonus
             if q_clean_words:
-                n_content = node.get("content", "").lower()
-                n_raw = node.get("metadata", {}).get("original_user_text", "").lower()
-                space = f"{n_content} {n_raw}"
-                matches = sum(1 for kw in q_clean_words if kw in space)
-                score += (matches * 2.5)
+                n_text = (node.get("content", "") + " " + node.get("metadata", {}).get("original_user_text", "")).lower()
+                kw_hits = sum(1 for kw in q_clean_words if kw in n_text)
+                score += kw_hits * 3.0
 
-            # Ưu tiên miền USER cho mục đích Overfitting cá nhân
-            if node.get("domain") == "user":
-                score += 2.0
+            # Điểm neo bền vững Ebbinghaus
+            if imp <= -1000:
+                score += 5.0
+            else:
+                score += min(imp * 0.1, 5.0)
 
             scored_nodes.append((score, node))
 
-        # 5. Lấy top M node thắng cuộc
+        # 5. Sắp xếp điểm giảm dần và bốc Top K
         scored_nodes.sort(key=lambda x: x[0], reverse=True)
         winning_nodes = [node for _, node in scored_nodes[:limit]]
 
-        # 6. Nạp vào PHÒNG CHỜ (active_context.json)
-        self.stage_nodes(winning_nodes)
-
-        # 7. Cập nhật metadata truy cập của các node
+        # 6. Cập nhật lượt truy xuất (Plasticity)
         now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         for node in winning_nodes:
             node["last_accessed"] = now_str
-            node["access_count"] = node.get("access_count", 1) + 1
+            node["access_count"] = node.get("access_count", 0) + 1
             storage.update_node(node)
 
+        # 7. Ném các node thắng cuộc vào Phòng Chờ (active_context.json)
+        self.stage_nodes(winning_nodes)
         return winning_nodes
 
     def stage_nodes(self, nodes: List[Dict[str, Any]]) -> None:
-        """Ghi các node thắng cuộc vào phòng chờ active_context.json (Atomic)."""
+        """Ghi các node được chọn vào active_context.json (Atomic)."""
         payload = {
             "staged_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
             "count": len(nodes),
@@ -185,36 +202,33 @@ class MemoryRetriever:
 
     def read_staged_nodes(self) -> List[Dict[str, Any]]:
         """Đọc danh sách các node hiện có trong phòng chờ."""
-        try:
-            with open(self.active_context_path, "r", encoding="utf-8") as f:
-                data = json.load(f)
-                return data.get("active_nodes", [])
-        except Exception:
-            return []
+        with self._lock:
+            if not os.path.isfile(self.active_context_path):
+                return []
+            try:
+                with open(self.active_context_path, "r", encoding="utf-8") as f:
+                    data = json.load(f)
+                    return data.get("active_nodes", [])
+            except Exception:
+                return []
 
     def clear_staging(self) -> None:
-        """Dọn sạch phòng chờ sau khi hoàn tất phiên chat hoặc đổi chủ đề (Atomic)."""
-        payload = {
-            "staged_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-            "count": 0,
-            "active_nodes": [],
-        }
-        with self._lock:
-            self._atomic_write_json(self.active_context_path, payload)
+        """Xóa sạch phòng chờ khi kết thúc lượt trò chuyện."""
+        self.stage_nodes([])
 
-    def format_prompt_block(self, nodes: Optional[List[Dict[str, Any]]] = None) -> List[str]:
-        """Format thành danh sách các sự thật cô đọng để tiêm vào System Prompt cho bot chính."""
-        active = nodes if nodes is not None else self.read_staged_nodes()
-        if not active:
-            return []
-
+    def format_prompt_block(self, nodes: List[Dict[str, Any]]) -> List[str]:
+        """
+        Định dạng danh sách node thành các dòng bullet đơn dòng, súc tích
+        để nhét thẳng vào Context của Prompt mà không làm xao nhãng LLM.
+        """
         lines = []
-        for node in active:
-            domain_label = node.get("domain", "usr").upper()
-            content = re.sub(r"\s+", " ", node.get("content", "")).strip()
+        for n in nodes:
+            domain_tag = n.get("domain", "usr").upper()
+            content = n.get("content", "").strip()
             if content:
-                lines.append(f"[{domain_label}] {content}")
-
+                # Ép về single line
+                clean_content = " ".join(content.split())
+                lines.append(f"[{domain_tag}] {clean_content}")
         return lines
 
 
