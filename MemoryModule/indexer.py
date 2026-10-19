@@ -313,8 +313,15 @@ class FeatureIndexRegistry:
                     union = len(new_words | c_words)
                     similarity = intersection / union if union > 0 else 0.0
 
-                    # Trùng khớp từ 50% nội dung HOẶC trùng hoàn toàn tập feature quan trọng
-                    if similarity >= 0.50 or (set(new_indices) == c_indices and similarity >= 0.35):
+                    has_specific_shared_feat = False
+                    for sf_idx in (set(new_indices) & c_indices):
+                        feat_name = self.get_concept_name(sf_idx) or ""
+                        if feat_name.count(".") >= 2 or (feat_name.count(".") >= 1 and "dislike" in feat_name):
+                            has_specific_shared_feat = True
+                            break
+
+                    # Trùng khớp từ 50% nội dung HOẶC trùng hoàn toàn tập feature quan trọng HOẶC chung feature chuyên biệt với similarity >= 0.25
+                    if similarity >= 0.50 or (set(new_indices) == c_indices and similarity >= 0.35) or (has_specific_shared_feat and similarity >= 0.25):
                         return cid
 
         return None
