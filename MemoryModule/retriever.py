@@ -216,19 +216,34 @@ class MemoryRetriever:
         """Xóa sạch phòng chờ khi kết thúc lượt trò chuyện."""
         self.stage_nodes([])
 
-    def format_prompt_block(self, nodes: List[Dict[str, Any]]) -> List[str]:
+    def format_prompt_block(
+        self,
+        nodes: List[Dict[str, Any]],
+        focused_domain: Optional[str] = None,
+        needs_clarification: bool = False,
+    ) -> List[str]:
         """
         Định dạng danh sách node thành các dòng bullet đơn dòng, súc tích
         để nhét thẳng vào Context của Prompt mà không làm xao nhãng LLM.
         """
         lines = []
+        if needs_clarification and not nodes:
+            lines.append(
+                "[MEMORY STATUS] No matching memory found in storage. "
+                "Politely inform the user that you don't recall this yet, and ask them for details to remember."
+            )
+            return lines
+
         for n in nodes:
             domain_tag = n.get("domain", "usr").upper()
             content = n.get("content", "").strip()
             if content:
-                # Ép về single line
                 clean_content = " ".join(content.split())
-                lines.append(f"[{domain_tag}] {clean_content}")
+                if focused_domain:
+                    tag = "PRIMARY MEMORY" if n.get("domain") == focused_domain else "SUPPORTING CONTEXT"
+                    lines.append(f"[{domain_tag}] ({tag}) {clean_content}")
+                else:
+                    lines.append(f"[{domain_tag}] {clean_content}")
         return lines
 
 

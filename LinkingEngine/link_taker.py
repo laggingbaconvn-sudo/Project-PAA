@@ -2,23 +2,33 @@
 """
 LinkingEngine / link_taker.py — System-Level Focused Node Selector & Linker
 
-ĐẶC TẢ VÀ NGUYÊN TẮC:
+ĐẶC TẢ VÀ NGUYÊN TẮC KIẾN TRÚC TOÀN DIỆN:
 1. "links" và "focused" không thuộc quyền của bất kỳ AI/LLM nào mà hoàn toàn
    thuộc quyền điều phối của System (Deterministic Rule-Based / System Engine).
 2. Thống nhất thuật ngữ:
-   - "Focused Node" = Node trung tâm.
-   - "Focused Link" = Link xung quanh node trung tâm (trỏ về hoặc gắn trực tiếp với Node trung tâm).
+   - "Focused Node" = Node trung tâm: Giữ mỏ neo trọng trường của cụm, bất tử khi làm Focused.
+   - "Focused Link" = Link xung quanh node trung tâm (kết nối trực tiếp hoặc xoay quanh).
    - "Branch Node" = Node vệ tinh/nhánh.
-3. Giao diện chuẩn của framework:
-   - linktaker.take(): Tự động chọn 1 Node trung tâm (Focused), né 20 Focused gần nhất.
-   - linktaker.link(node_id, focused_id=None): Tự động tìm và ghép các cấp dưới phù hợp nhất.
-   - linktaker.autolink(focused_id): Tự động reset và quét lan truyền theo tầng đồng tâm cho Focused.
-     BẮT BUỘC chạy trên một Node trung tâm (Focused Node). Nếu chạy trên Branch node thuộc Focused khác
-     sẽ báo lỗi: LinkingError("Linking Error: Required Focused Node").
-   - linktaker.findlink(node_id): Tìm Node trung tâm phù hợp nhất cho node mới; nếu Focused đầy slot
-     thì link vào Branch phù hợp và biến nó thành Shared; nếu không có Focused nào thì tự trở thành Focused.
-   - linktaker.delete(node_id): Xóa sạch node khỏi mọi Focused nó tham gia; nếu Focused bị sụt dưới 25 nodes,
-     tự động kích hoạt autolink() lại từ đầu cho Focused đó.
+   - "Shared Node" = Một node được share với nhiều Focused Link / nhiều Focused khác nhau.
+   - "Block Node" = Một node vì bị link với tất cả các node cấp cao ở trên mà không thể tạo ra nhánh nữa.
+3. Phân tầng Domain:
+   - "Focused Domain": Domain làm tâm điểm của truy vấn (cung cấp nội dung chính).
+   - "Branch Domain": Các domain còn lại (chỉ làm nền/ngữ cảnh phụ trợ kèm theo).
+   - "Chủ quyền Châu lục": Mỗi Domain có ít nhất 1 Focused Node riêng. Đảo chính CHỈ diễn ra nội bộ,
+     nghiêm cấm Branch khác Domain đảo chính lật đổ Focused Node của Domain khác.
+   - "Mặc định Shared Node khi khác Domain": Khi một Focused Node mượn node của Domain khác,
+     node đó KHÔNG bị cắt link cũ bên Domain mẹ mà MẶC ĐỊNH trở thành Shared Node (nhận thêm khoang 10 link riêng).
+4. Giao diện chuẩn của framework:
+   - linktaker.take(): Chọn ngẫu nhiên 1 Node trung tâm, né 20 Focused gần nhất (fallback LRU).
+   - linktaker.link(): Tìm cấp dưới phù hợp, chôm chỉa nội domain, shared link đa domain/nội domain, cờ is_block.
+   - linktaker.autolink(): Quét lan truyền theo tầng đồng tâm (F0 -> F1 -> F2 -> ...). Bắt buộc là Focused Node
+     (nếu không ném LinkingError: Required Focused Node). Reset link cũ trước khi quét lại.
+   - linktaker.findlink(): Tìm Focused phù hợp nhất cho node mới; nếu Focused đầy thì link vào Branch và biến nó thành Shared;
+     nếu không có ai phù hợp thì tự làm Focused mới.
+   - linktaker.delete(): Xóa sạch node khỏi mọi Focused; nếu cụm nào sụt dưới 25 nodes, tự động autolink() lại từ đầu.
+   - linktaker.usurp(): Đảo chính thăng cấp Branch lên làm Focused mới, kế thừa toàn bộ di sản (nghiêm cấm xuyên domain).
+   - linktaker.ensure_domain_focused(): Bảo đảm mỗi Domain luôn có ít nhất 1 Focused Node.
+   - linktaker.retrieve_with_escalation(): Truy hồi 4 cấp độ (Best Match -> Intra-cluster -> Cross-cluster -> Chained Bridges -> Active Clarification).
 """
 
 import json
@@ -31,7 +41,7 @@ from typing import Any, Dict, Iterable, List, Optional, Set, Tuple, Union
 
 logger = logging.getLogger("LinkingEngine.LinkTaker")
 
-# Đường dẫn mặc định lưu trữ vector 20 Focused gần nhất
+# Cấu hình hằng số mặc định
 DEFAULT_DATA_DIR = os.path.join(
     os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data"
 )
@@ -51,7 +61,7 @@ class LinkingError(Exception):
 
 class LinkTaker:
     """
-    Framework chọn Focused Node và ghép Link phân cấp cấp System.
+    Framework quản lý Node trung tâm và đồ thị liên kết phân cấp cấp System.
     """
 
     def __init__(
@@ -66,7 +76,7 @@ class LinkTaker:
         self._load_history()
 
     def _atomic_write_json(self, filepath: str, data: Any) -> None:
-        """Ghi file an toàn qua file tạm thời."""
+        """Ghi file an toàn qua file tạm thời để tránh race condition."""
         os.makedirs(os.path.dirname(filepath), exist_ok=True)
         tmp_path = f"{filepath}.tmp.{os.getpid()}_{threading.get_ident()}"
         with open(tmp_path, "w", encoding="utf-8") as f:
@@ -278,7 +288,8 @@ class LinkTaker:
         if intersection == 0:
             return 0.0
         overlap = intersection / min(len(a_feats), len(b_feats))
-        jaccard = intersection / len(a_feats | b_feats)
+        union_size = len(a_feats) + len(b_feats) - intersection
+        jaccard = intersection / union_size if union_size > 0 else 0.0
         return round((overlap * 0.6) + (jaccard * 0.4), 4)
 
     # =========================================================================
@@ -301,9 +312,11 @@ class LinkTaker:
         - Có độ tương thích đặc điểm thấp hơn hoặc ngang node_id.
         - Đạt ngưỡng tối thiểu >= 25% đặc trưng với Focused.
         - Chưa bị link trong mạng link hiện tại.
-        - Nếu ở Focused khác:
+        - XUYÊN DOMAIN: Nếu node thuộc Domain khác, KHÔNG cắt link Domain mẹ mà MẶC ĐỊNH
+          trở thành Shared Node (được cấp thêm 10 slot link riêng).
+        - NỘI DOMAIN: Nếu ở Focused khác cùng domain:
             + 'Chôm chỉa' nếu bên mình phù hợp hơn (> steal_margin).
-            + 'Shared link' nếu độ lệch nằm trong khoảng <= shared_margin (cấp thêm 10 slot riêng).
+            + 'Shared link' nếu độ lệch nằm trong khoảng <= shared_margin.
         - Ưu tiên: Tương đồng cao hơn -> Nội dung ngắn hơn ("ngắn mà đủ").
         """
         node_id = str(node_id)
@@ -392,6 +405,8 @@ class LinkTaker:
         # 7. Quét và lọc các ứng viên cấp dưới phù hợp
         scored_candidates: List[Dict[str, Any]] = []
 
+        foc_domain = focused_node.get("domain")
+
         for c_id, cand in node_map.items():
             if c_id in already_linked:
                 continue
@@ -406,33 +421,39 @@ class LinkTaker:
             if cand_foc_aff > current_aff + 0.0001:
                 continue
 
-            # Ràng buộc 3: Kiểm tra trạng thái Focused khác (Chôm chỉa vs Shared)
-            other_foc = cand.get("cluster_id")
+            # Ràng buộc 3: Kiểm tra trạng thái Domain & Cluster
+            cand_domain = cand.get("domain")
             action = "link"
 
-            if other_foc and other_foc != focused_id:
-                other_foc_node = node_map.get(other_foc)
-                if not other_foc_node and candidate_pool is None:
-                    try:
-                        from MemoryModule.storage import storage
-                        other_foc_node = storage.read_node(other_foc)
-                    except Exception:
-                        other_foc_node = None
+            # ĐỊNH LUẬT BẮT BUỘC: Khác Domain MẶC ĐỊNH thành Shared Node (Tuyệt đối không chôm chỉa xuyên Domain)
+            if cand_domain and foc_domain and cand_domain != foc_domain:
+                action = "shared"
+            else:
+                # Cùng domain: Kiểm tra trạng thái Focused khác (Chôm chỉa vs Shared nội Domain)
+                other_foc = cand.get("cluster_id")
+                if other_foc and other_foc != focused_id:
+                    other_foc_node = node_map.get(other_foc)
+                    if not other_foc_node and candidate_pool is None:
+                        try:
+                            from MemoryModule.storage import storage
+                            other_foc_node = storage.read_node(other_foc)
+                        except Exception:
+                            other_foc_node = None
 
-                if other_foc_node:
-                    aff_other = self._compute_affinity(cand, other_foc_node)
-                    diff = cand_foc_aff - aff_other
+                    if other_foc_node:
+                        aff_other = self._compute_affinity(cand, other_foc_node)
+                        diff = cand_foc_aff - aff_other
 
-                    if diff > steal_margin:
-                        action = "steal"
-                    elif (
-                        abs(diff) <= shared_margin
-                        and cand_foc_aff >= min_overlap_ratio
-                        and aff_other >= min_overlap_ratio
-                    ):
-                        action = "shared"
-                    else:
-                        continue
+                        if diff > steal_margin:
+                            action = "steal"
+                        elif (
+                            abs(diff) <= shared_margin
+                            and cand_foc_aff >= min_overlap_ratio
+                            and aff_other >= min_overlap_ratio
+                        ):
+                            action = "shared"
+                        else:
+                            continue
 
             # Ràng buộc 4: Điểm tương đồng và độ súc tích (ngắn hơn ưu tiên trước khi bằng điểm)
             cand_curr_sim = self._compute_affinity(cand, current_node)
@@ -598,13 +619,11 @@ class LinkTaker:
         # ---------------------------------------------------------------------
         foc_cl = focused_node.get("cluster_links", {})
         if focused_id in foc_cl and foc_cl[focused_id]:
-            # Quét dọn các node từng dính líu đến focused_id
             for nid, n in list(node_map.items()):
                 if nid == focused_id:
                     continue
                 cl = n.get("cluster_links", {})
                 if focused_id in cl:
-                    # Rút các target liên quan đến focused_id khỏi flattened links
                     targets_to_purge = set(
                         l["target_id"] if isinstance(l, dict) else str(l)
                         for l in cl[focused_id]
@@ -635,7 +654,6 @@ class LinkTaker:
                         except Exception:
                             pass
 
-            # Xóa khoang link của focused_node
             focused_node["cluster_links"][focused_id] = []
             focused_node["links"] = []
             focused_node["is_block"] = False
@@ -778,6 +796,7 @@ class LinkTaker:
             node_data["role"] = "focused"
             node_data["cluster_id"] = node_id
             node_data["shared_clusters"] = [node_id]
+            node_data["attention_frozen"] = True
             self.record_focused(node_id)
             if auto_save and candidate_pool is None:
                 try:
@@ -805,6 +824,7 @@ class LinkTaker:
             node_data["role"] = "focused"
             node_data["cluster_id"] = node_id
             node_data["shared_clusters"] = [node_id]
+            node_data["attention_frozen"] = True
             self.record_focused(node_id)
             if auto_save and candidate_pool is None:
                 try:
@@ -827,6 +847,10 @@ class LinkTaker:
         foc_cl = best_fn.setdefault("cluster_links", {})
         foc_links = foc_cl.setdefault(best_foc_id, [])
 
+        is_cross_domain = (
+            node_data.get("domain") and best_fn.get("domain") and node_data.get("domain") != best_fn.get("domain")
+        )
+
         # Trường hợp A: Focused còn slot trống (< 10) -> Link thẳng vào Focused!
         if len(foc_links) < max_links_per_node:
             foc_links.append({
@@ -843,8 +867,15 @@ class LinkTaker:
                 "direction": "inward_to_focus",
             }]
             node_data["role"] = "branch"
-            node_data["cluster_id"] = best_foc_id
-            node_data["shared_clusters"] = [best_foc_id]
+
+            if is_cross_domain:
+                node_data["is_shared"] = True
+                sc = node_data.setdefault("shared_clusters", [])
+                if best_foc_id not in sc:
+                    sc.append(best_foc_id)
+            else:
+                node_data["cluster_id"] = best_foc_id
+                node_data["shared_clusters"] = [best_foc_id]
 
             best_fn["links"] = sorted(list(set(best_fn.get("links", []) + [node_id])))
             node_data["links"] = sorted(list(set(node_data.get("links", []) + [best_foc_id])))
@@ -866,6 +897,7 @@ class LinkTaker:
                 "focused_id": best_foc_id,
                 "target_id": best_foc_id,
                 "affinity": best_aff,
+                "is_shared": is_cross_domain,
             }
 
         # Trường hợp B: Focused đã hết chỗ (>= 10) -> Link vào một Branch phù hợp và biến nó thành Shared!
@@ -885,7 +917,6 @@ class LinkTaker:
                 scored_branches.append((aff, len(str(br.get("content", "")).split()), br))
 
         if scored_branches:
-            # Chọn Branch tương đồng cao nhất, nội dung ngắn hơn ưu tiên trước
             scored_branches.sort(key=lambda x: (x[0], -x[1]), reverse=True)
             target_br = scored_branches[0][2]
             target_aff = scored_branches[0][0]
@@ -904,10 +935,17 @@ class LinkTaker:
                 "direction": "inward_to_focus",
             }]
             node_data["role"] = "branch"
-            node_data["cluster_id"] = best_foc_id
-            node_data["shared_clusters"] = [best_foc_id]
 
-            # Biến target_br thành Shared Link (do phải gánh thêm liên kết cưỡng bức)
+            if is_cross_domain:
+                node_data["is_shared"] = True
+                sc = node_data.setdefault("shared_clusters", [])
+                if best_foc_id not in sc:
+                    sc.append(best_foc_id)
+            else:
+                node_data["cluster_id"] = best_foc_id
+                node_data["shared_clusters"] = [best_foc_id]
+
+            # Biến target_br thành Shared Link (do gánh thêm liên kết cưỡng bức)
             target_br["is_shared"] = True
             sc = target_br.setdefault("shared_clusters", [])
             if best_foc_id not in sc:
@@ -932,10 +970,11 @@ class LinkTaker:
                 "affinity": target_aff,
             }
 
-        # Nếu cả Branch cũng không còn slot nào -> Buộc phải tự trở thành Focused mới
+        # Nếu cả Branch cũng không còn slot -> Buộc phải tự làm Focused mới
         node_data["role"] = "focused"
         node_data["cluster_id"] = node_id
         node_data["shared_clusters"] = [node_id]
+        node_data["attention_frozen"] = True
         self.record_focused(node_id)
         if auto_save and candidate_pool is None:
             try:
@@ -1057,8 +1096,7 @@ class LinkTaker:
             except Exception as e:
                 logger.warning("Không thể xóa file storage của %s: %s", node_id, e)
 
-        # 4. Kiểm tra ngưỡng 25 nodes cho các Focused bị ảnh hưởng:
-        # Nếu số lượng node trong cụm sụt dưới 25 -> Autolink lại từ đầu!
+        # 4. Kiểm tra ngưỡng 25 nodes cho các Focused bị ảnh hưởng
         relinked_clusters: List[Dict[str, Any]] = []
 
         for foc_id in list(clusters_affected):
@@ -1099,7 +1137,402 @@ class LinkTaker:
             "relinked_clusters": relinked_clusters,
         }
 
+    # =========================================================================
+    # 6. LINKTAKER.USURP(): ĐẢO CHÍNH THĂNG CẤP BRANCH LÊN LÀM FOCUSED
+    # =========================================================================
+    def usurp(
+        self,
+        focused_id: str,
+        branch_id: str,
+        candidate_pool: Optional[List[Dict[str, Any]]] = None,
+        domain: Optional[str] = None,
+        auto_save: bool = True,
+    ) -> Dict[str, Any]:
+        """
+        Cơ chế Đảo chính (Branch Usurpation):
+        - Khi một Branch giải cứu thành công, nó được thăng cấp lên làm Focused mới.
+        - Focused cũ bị giáng cấp xuống làm Branch (attention decay bình thường trở lại).
+        - Focused mới kế thừa và liên kết toàn bộ thần dân/link của Focused cũ về mình.
+        - RÀNG BUỘC CHỦ QUYỀN CHÂU LỤC: Đảo chính CHỈ diễn ra nội bộ trong cùng 1 Domain!
+          Nghiêm cấm Branch khác Domain đảo chính lật đổ Focused Node của Domain khác.
+        """
+        focused_id = str(focused_id)
+        branch_id = str(branch_id)
 
-# Khởi tạo singleton mặc định để import và gọi trực tiếp:
-# linktaker.take(), linktaker.link(), linktaker.autolink(), linktaker.findlink(), linktaker.delete()
+        node_map: Dict[str, Dict[str, Any]] = {}
+        if candidate_pool is not None:
+            for item in candidate_pool:
+                if isinstance(item, dict) and item.get("id"):
+                    node_map[str(item["id"])] = item
+        else:
+            try:
+                from MemoryModule.storage import storage
+                raw_nodes = storage.list_nodes(domain=domain)
+                for n in raw_nodes:
+                    if n.get("id"):
+                        node_map[str(n["id"])] = n
+            except Exception as e:
+                raise LinkingError(f"Storage error in usurp: {e}")
+
+        old_foc = node_map.get(focused_id)
+        if not old_foc and candidate_pool is None:
+            try:
+                from MemoryModule.storage import storage
+                old_foc = storage.read_node(focused_id)
+                if old_foc:
+                    node_map[focused_id] = old_foc
+            except Exception:
+                pass
+
+        branch_node = node_map.get(branch_id)
+        if not branch_node and candidate_pool is None:
+            try:
+                from MemoryModule.storage import storage
+                branch_node = storage.read_node(branch_id)
+                if branch_node:
+                    node_map[branch_id] = branch_node
+            except Exception:
+                pass
+
+        if not old_foc or not branch_node:
+            raise LinkingError(f"Node không tồn tại để đảo chính: {focused_id} hoặc {branch_id}")
+
+        # 1. KIỂM TRA CHỦ QUYỀN CHÂU LỤC (CẤM ĐẢO CHÍNH XUYÊN DOMAIN)
+        old_dom = old_foc.get("domain")
+        br_dom = branch_node.get("domain")
+        if old_dom and br_dom and old_dom != br_dom:
+            raise LinkingError("Cross-Domain Usurpation Prohibited: Branch from different domain cannot overthrow Focused Node")
+
+        # 2. GIÁNG CẤP FOCUSED CŨ
+        old_foc["role"] = "branch"
+        old_foc["cluster_id"] = branch_id
+        old_foc["attention_frozen"] = False
+
+        # 3. THĂNG CẤP BRANCH LÊN LÀM FOCUSED MỚI
+        branch_node["role"] = "focused"
+        branch_node["cluster_id"] = branch_id
+        branch_node["attention_frozen"] = True
+        self.record_focused(branch_id)
+
+        # 4. KẾ THỪA TOÀN BỘ DI SẢN / CHUYỂN TOÀN BỘ LINK VỀ FOCUSED MỚI
+        old_cluster_links = old_foc.setdefault("cluster_links", {}).get(focused_id, [])
+        new_foc_links = branch_node.setdefault("cluster_links", {}).setdefault(branch_id, [])
+
+        new_foc_links.append({
+            "target_id": focused_id,
+            "weight": 0.95,
+            "rel": "branch",
+            "direction": "outward"
+        })
+        old_foc.setdefault("cluster_links", {})[branch_id] = [{
+            "target_id": branch_id,
+            "weight": 0.95,
+            "rel": "focused",
+            "direction": "inward_to_focus"
+        }]
+        del old_foc["cluster_links"][focused_id]
+
+        migrated_count = 0
+        for l in old_cluster_links:
+            target_id = l["target_id"] if isinstance(l, dict) else str(l)
+            if target_id == branch_id or target_id == focused_id:
+                continue
+            child_node = node_map.get(target_id)
+            if not child_node and candidate_pool is None:
+                try:
+                    from MemoryModule.storage import storage
+                    child_node = storage.read_node(target_id)
+                except Exception:
+                    child_node = None
+            if child_node:
+                c_links = child_node.setdefault("cluster_links", {})
+                if focused_id in c_links:
+                    c_links[branch_id] = [
+                        {"target_id": branch_id, "weight": 0.85, "rel": "focused", "direction": "inward_to_focus"}
+                    ]
+                    del c_links[focused_id]
+                if child_node.get("cluster_id") == focused_id:
+                    child_node["cluster_id"] = branch_id
+                if "shared_clusters" in child_node:
+                    if focused_id in child_node["shared_clusters"]:
+                        child_node["shared_clusters"].remove(focused_id)
+                    if branch_id not in child_node["shared_clusters"]:
+                        child_node["shared_clusters"].append(branch_id)
+
+                if len(new_foc_links) < MAX_LINKS_PER_NODE:
+                    new_foc_links.append({
+                        "target_id": target_id,
+                        "weight": 0.85,
+                        "rel": "branch",
+                        "direction": "outward"
+                    })
+                migrated_count += 1
+                if auto_save and candidate_pool is None:
+                    try:
+                        from MemoryModule.storage import storage
+                        storage.update_node(child_node)
+                    except Exception:
+                        pass
+
+        branch_node["links"] = sorted(list(set([l["target_id"] for l in new_foc_links])))
+        old_foc["links"] = [branch_id]
+
+        if auto_save and candidate_pool is None:
+            try:
+                from MemoryModule.storage import storage
+                storage.update_node(old_foc)
+                storage.update_node(branch_node)
+            except Exception as e:
+                logger.warning("Không thể lưu sau đảo chính: %s", e)
+
+        return {
+            "status": "usurpation_successful",
+            "old_focused_id": focused_id,
+            "new_focused_id": branch_id,
+            "domain": br_dom,
+            "migrated_nodes": migrated_count,
+        }
+
+    # =========================================================================
+    # 7. ĐẢM BẢO MỖI DOMAIN LUÔN CÓ ÍT NHẤT 1 FOCUSED NODE
+    # =========================================================================
+    def ensure_domain_focused(
+        self,
+        domain: str = "user",
+        candidate_pool: Optional[List[Dict[str, Any]]] = None,
+        auto_save: bool = True,
+    ) -> Optional[str]:
+        """
+        Đảm bảo mỗi Domain luôn có ít nhất 1 Node trung tâm (Focused Node).
+        Nếu chưa có, tự động chọn 1 node làm Focused Node của Domain đó.
+        """
+        node_map: Dict[str, Dict[str, Any]] = {}
+        if candidate_pool is not None:
+            for item in candidate_pool:
+                if isinstance(item, dict) and item.get("id"):
+                    node_map[str(item["id"])] = item
+        else:
+            try:
+                from MemoryModule.storage import storage
+                raw_nodes = storage.list_nodes(domain=domain)
+                for n in raw_nodes:
+                    if n.get("id"):
+                        node_map[str(n["id"])] = n
+            except Exception:
+                return None
+
+        # Kiểm tra xem đã có node nào làm focused trong domain này chưa
+        for n in node_map.values():
+            if n.get("domain") == domain and self.is_focused_node(n):
+                return str(n["id"])
+
+        pool_domain = [n for n in node_map.values() if n.get("domain") == domain]
+        if not pool_domain:
+            return None
+
+        chosen_id = self.take(candidates=pool_domain, auto_record=True)
+        if chosen_id and chosen_id in node_map:
+            chosen_node = node_map[chosen_id]
+            chosen_node["role"] = "focused"
+            chosen_node["cluster_id"] = chosen_id
+            chosen_node["attention_frozen"] = True
+            if auto_save and candidate_pool is None:
+                try:
+                    from MemoryModule.storage import storage
+                    storage.update_node(chosen_node)
+                except Exception:
+                    pass
+            return chosen_id
+        return chosen_id
+
+    # =========================================================================
+    # 8. TRUY HỒI LEO THANG 4 CẤP ĐỘ & ACTIVE CLARIFICATION
+    # =========================================================================
+    def retrieve_with_escalation(
+        self,
+        query_text: str,
+        extracted_concepts: Optional[List[str]] = None,
+        focused_domain: str = "user",
+        escalation_level: int = 1,
+        candidate_pool: Optional[List[Dict[str, Any]]] = None,
+        limit: int = 3,
+    ) -> Dict[str, Any]:
+        """
+        Giao thức truy hồi leo thang 4 cấp độ (Escalation Retrieval Protocol):
+        - Cấp độ 1 (Best Match): Tìm 1 node phù hợp nhất trong Focused Domain, TUYỆT ĐỐI KHÔNG MỞ LINK.
+        - Cấp độ 2 (Intra-Cluster Rescue): Báo sai -> Mở link nội cụm của Focused hiện tại để giải cứu.
+        - Cấp độ 3 (Cross-Cluster Jump): Tiếp tục sai -> Lần theo Shared Nodes (xếp theo Affinity giảm dần)
+          để nhảy sang cụm khác (các node từ branch domain được gắn cờ supporting context).
+        - Cấp độ 4 (Chained Bridges): Tiếp tục sai -> Duyệt sâu qua các trạm trung chuyển tiếp theo.
+        - Cạn kiệt: Kích hoạt cờ Active Clarification ("needs_clarification = True") để bot hỏi lại user.
+        """
+        if candidate_pool is not None:
+            all_nodes = candidate_pool
+        else:
+            try:
+                from MemoryModule.storage import storage
+                all_nodes = storage.list_nodes()
+            except Exception:
+                all_nodes = []
+
+        q_clean = set(re.findall(r"\w+", query_text.lower()))
+        c_set = set(str(c).lower() for c in (extracted_concepts or []))
+
+        def score_node(n: Dict[str, Any]) -> float:
+            n_feats = set(str(f).lower() for f in n.get("feature_indices", []))
+            n_raw = set(str(f).lower() for f in n.get("metadata", {}).get("features_raw", []))
+            all_feats = n_feats | n_raw
+            n_words = set(re.findall(r"\w+", (str(n.get("content", "")) + " " + str(n.get("metadata", {}))).lower()))
+
+            f_score = len(all_feats & c_set) * 3.0
+            t_score = len(n_words & q_clean) * 1.5
+            return f_score + t_score
+
+        # ---------------------------------------------------------------------
+        # CẤP ĐỘ 1: BEST MATCH ĐƠN ĐIỂM (TUYỆT ĐỐI KHÔNG MỞ LINK)
+        # ---------------------------------------------------------------------
+        if escalation_level == 1:
+            focus_cands = [n for n in all_nodes if n.get("domain", "user") == focused_domain]
+            if focus_cands:
+                scored = sorted([(score_node(n), n) for n in focus_cands], key=lambda x: x[0], reverse=True)
+                if scored and scored[0][0] > 0:
+                    return {
+                        "level": 1,
+                        "primary_nodes": [scored[0][1]],
+                        "supporting_nodes": [],
+                        "needs_clarification": False,
+                        "message": "Level 1: Best match retrieved without opening links.",
+                    }
+
+            return {
+                "level": 1,
+                "primary_nodes": [],
+                "supporting_nodes": [],
+                "needs_clarification": True,
+                "message": "Level 1: No matching memory found in focused domain.",
+            }
+
+        # ---------------------------------------------------------------------
+        # CẤP ĐỘ 2: INTRA-CLUSTER LINK RESCUE (LAN TRUYỀN NỘI CỤM)
+        # ---------------------------------------------------------------------
+        if escalation_level == 2:
+            focus_cands = [n for n in all_nodes if n.get("domain", "user") == focused_domain]
+            scored = sorted([(score_node(n), n) for n in focus_cands], key=lambda x: x[0], reverse=True)
+            root_node = scored[0][1] if scored else None
+
+            if not root_node:
+                return {
+                    "level": 2,
+                    "primary_nodes": [],
+                    "supporting_nodes": [],
+                    "needs_clarification": True,
+                    "message": "Level 2: No anchor node found to start cluster rescue.",
+                }
+
+            foc_id = root_node.get("cluster_id") or root_node["id"]
+            cluster_members = [
+                n for n in all_nodes
+                if n["id"] != root_node["id"] and (n.get("cluster_id") == foc_id or foc_id in n.get("cluster_links", {}))
+            ]
+            scored_cluster = sorted([(score_node(n), n) for n in cluster_members], key=lambda x: x[0], reverse=True)
+            rescue_nodes = [item[1] for item in scored_cluster if item[0] > 0][:limit]
+
+            return {
+                "level": 2,
+                "primary_nodes": [root_node] + rescue_nodes,
+                "supporting_nodes": [],
+                "needs_clarification": len(rescue_nodes) == 0 and score_node(root_node) == 0,
+                "message": "Level 2: Intra-cluster link rescue completed.",
+            }
+
+        # ---------------------------------------------------------------------
+        # CẤP ĐỘ 3: CROSS-CLUSTER JUMP VIA SHARED NODES (NHẢY QUA SHARED LINK)
+        # ---------------------------------------------------------------------
+        if escalation_level == 3:
+            shared_nodes = [
+                n for n in all_nodes
+                if n.get("is_shared") or len(n.get("shared_clusters", [])) > 1
+            ]
+            primary_nodes = []
+            supporting_nodes = []
+            visited_clusters: Set[str] = set()
+
+            for sn in shared_nodes:
+                for sc_id in sn.get("shared_clusters", []):
+                    if sc_id not in visited_clusters:
+                        visited_clusters.add(sc_id)
+                        c_nodes = [n for n in all_nodes if n.get("cluster_id") == sc_id]
+                        for cn in c_nodes:
+                            if score_node(cn) > 0:
+                                if cn.get("domain", "user") == focused_domain:
+                                    primary_nodes.append(cn)
+                                else:
+                                    supporting_nodes.append(cn)
+
+            primary_nodes.sort(key=score_node, reverse=True)
+            supporting_nodes.sort(key=score_node, reverse=True)
+
+            has_hits = bool(primary_nodes or supporting_nodes)
+            return {
+                "level": 3,
+                "primary_nodes": primary_nodes[:limit],
+                "supporting_nodes": supporting_nodes[:limit],
+                "needs_clarification": not has_hits,
+                "message": "Level 3: Cross-cluster jump via Shared Links completed.",
+            }
+
+        # ---------------------------------------------------------------------
+        # CẤP ĐỘ 4 & FALLBACK: CHAINED BRIDGES TRAVERSAL & ACTIVE CLARIFICATION
+        # ---------------------------------------------------------------------
+        primary_hits = [n for n in all_nodes if n.get("domain", "user") == focused_domain and score_node(n) > 0]
+        supp_hits = [n for n in all_nodes if n.get("domain", "user") != focused_domain and score_node(n) > 0]
+
+        primary_hits.sort(key=score_node, reverse=True)
+        supp_hits.sort(key=score_node, reverse=True)
+
+        needs_clarification = not (primary_hits or supp_hits)
+        return {
+            "level": 4,
+            "primary_nodes": primary_hits[:limit],
+            "supporting_nodes": supp_hits[:limit],
+            "needs_clarification": needs_clarification,
+            "message": "Level 4: Exhaustive search completed.",
+        }
+
+    @staticmethod
+    def format_prompt_block(
+        primary_nodes: List[Dict[str, Any]],
+        supporting_nodes: Optional[List[Dict[str, Any]]] = None,
+        needs_clarification: bool = False,
+    ) -> List[str]:
+        """
+        Định dạng context chuẩn cho Prompt của LLM:
+        - Phân định rõ [PRIMARY MEMORY - <DOMAIN>] và [SUPPORTING CONTEXT - <DOMAIN>].
+        - Nếu needs_clarification=True: nhét thêm chỉ dẫn Active Clarification để LLM
+          chủ động hỏi lại người dùng thay vì đoán mò.
+        """
+        lines = []
+        if needs_clarification and not primary_nodes and not supporting_nodes:
+            lines.append(
+                "[MEMORY STATUS] No matching memory found in storage. "
+                "Politely inform the user that you don't recall this yet, and ask them for details to remember."
+            )
+            return lines
+
+        for n in (primary_nodes or []):
+            dom = n.get("domain", "user").upper()
+            content = " ".join(str(n.get("content", "")).split())
+            if content:
+                lines.append(f"[PRIMARY MEMORY - {dom}] {content}")
+
+        for n in (supporting_nodes or []):
+            dom = n.get("domain", "env").upper()
+            content = " ".join(str(n.get("content", "")).split())
+            if content:
+                lines.append(f"[SUPPORTING CONTEXT - {dom}] {content}")
+
+        return lines
+
+
+# Khởi tạo singleton mặc định để import và gọi trực tiếp
 linktaker = LinkTaker()

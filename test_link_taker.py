@@ -410,6 +410,256 @@ class TestLinkTaker(unittest.TestCase):
         self.assertEqual(len(del_report["relinked_clusters"]), 1)
         self.assertEqual(del_report["relinked_clusters"][0]["focused_id"], "foc_target")
 
+    # =========================================================================
+    # 6. TEST CROSS-DOMAIN RULES: CHỦ QUYỀN CHÂU LỤC & TỰ ĐỘNG THÀNH SHARED NODE
+    # =========================================================================
+    def test_cross_domain_linking_automatically_becomes_shared_node(self):
+        """
+        Định luật bắt buộc: Khi một Domain lấy node của Domain khác về dùng,
+        node đó MẶC ĐỊNH trở thành Shared Node, KHÔNG cắt link của Domain mẹ.
+        """
+        pool = [
+            {
+                "id": "foc_user",
+                "domain": "user",
+                "role": "focused",
+                "feature_indices": [1, 2, 3],
+                "content": "User project preferences",
+            },
+            {
+                "id": "node_env",
+                "domain": "environment",
+                "role": "branch",
+                "feature_indices": [1, 2],
+                "content": "Workplace office setup",
+                "cluster_id": "foc_env_root",
+                "shared_clusters": ["foc_env_root"],
+            },
+        ]
+
+        linked = self.taker.link("foc_user", focused_id="foc_user", candidate_pool=pool)
+        self.assertIn("node_env", linked)
+
+        node_env = [n for n in pool if n["id"] == "node_env"][0]
+        self.assertTrue(node_env.get("is_shared"), "Node xuyên Domain buộc phải là Shared Node!")
+        self.assertIn("foc_env_root", node_env.get("shared_clusters", []), "Không được cắt link Domain mẹ!")
+        self.assertIn("foc_user", node_env.get("shared_clusters", []), "Phải thêm vào cluster mới!")
+        self.assertEqual(node_env.get("domain"), "environment", "Vị trí domain mẹ phải được bảo toàn!")
+
+    def test_cross_domain_usurpation_strictly_prohibited(self):
+        """
+        Định luật bắt buộc: Nghiêm cấm Đảo chính xuyên Domain.
+        Một Branch của Domain khác không được phép lật đổ Focused Node của Domain khác.
+        """
+        pool = [
+            {
+                "id": "foc_user",
+                "domain": "user",
+                "role": "focused",
+                "content": "User core profile",
+            },
+            {
+                "id": "br_env",
+                "domain": "environment",
+                "role": "branch",
+                "content": "Environment sensor data",
+            },
+        ]
+
+        with self.assertRaises(LinkingError) as ctx:
+            self.taker.usurp(focused_id="foc_user", branch_id="br_env", candidate_pool=pool)
+        self.assertIn("Cross-Domain Usurpation Prohibited", str(ctx.exception))
+
+    def test_usurp_intra_domain_success(self):
+        """
+        Test Đảo chính nội bộ cùng Domain thành công:
+        - Branch được thăng cấp lên Focused, đóng băng attention decay.
+        - Focused cũ bị giáng cấp xuống Branch, rã đông attention decay.
+        - Di chuyển và kế thừa toàn bộ liên kết thần dân sang Focused mới.
+        """
+        pool = [
+            {
+                "id": "foc_old",
+                "domain": "user",
+                "role": "focused",
+                "attention_frozen": True,
+                "content": "Old user focus",
+                "cluster_links": {
+                    "foc_old": [
+                        {"target_id": "br_hero", "rel": "branch"},
+                        {"target_id": "follower_1", "rel": "branch"},
+                    ]
+                },
+                "links": ["br_hero", "follower_1"],
+            },
+            {
+                "id": "br_hero",
+                "domain": "user",
+                "role": "branch",
+                "attention_frozen": False,
+                "content": "Hero branch rescued query",
+                "cluster_links": {
+                    "foc_old": [{"target_id": "foc_old", "rel": "focused"}]
+                },
+                "links": ["foc_old"],
+            },
+            {
+                "id": "follower_1",
+                "domain": "user",
+                "role": "branch",
+                "attention_frozen": False,
+                "cluster_id": "foc_old",
+                "content": "Follower citizen node",
+                "cluster_links": {
+                    "foc_old": [{"target_id": "foc_old", "rel": "focused"}]
+                },
+                "links": ["foc_old"],
+            },
+        ]
+
+        result = self.taker.usurp("foc_old", "br_hero", candidate_pool=pool)
+        self.assertEqual(result["status"], "usurpation_successful")
+
+        hero = [n for n in pool if n["id"] == "br_hero"][0]
+        old = [n for n in pool if n["id"] == "foc_old"][0]
+        follower = [n for n in pool if n["id"] == "follower_1"][0]
+
+        # Kiểm tra vai trò và attention frozen
+        self.assertEqual(hero["role"], "focused")
+        self.assertTrue(hero["attention_frozen"])
+        self.assertEqual(hero["cluster_id"], "br_hero")
+
+        self.assertEqual(old["role"], "branch")
+        self.assertFalse(old["attention_frozen"])
+        self.assertEqual(old["cluster_id"], "br_hero")
+
+        # Kiểm tra di chuyển thần dân
+        self.assertEqual(follower["cluster_id"], "br_hero")
+        self.assertIn("br_hero", follower["cluster_links"])
+        self.assertNotIn("foc_old", follower["cluster_links"])
+
+    # =========================================================================
+    # 7. TEST ENSURE_DOMAIN_FOCUSED(): MỖI DOMAIN DUY TRÌ ÍT NHẤT 1 FOCUSED
+    # =========================================================================
+    def test_ensure_domain_focused(self):
+        """
+        Test đảm bảo mỗi Domain luôn duy trì ít nhất 1 Focused Node.
+        """
+        pool = [
+            {"id": "kn_1", "domain": "knowledge", "content": "Python algorithms"},
+            {"id": "kn_2", "domain": "knowledge", "content": "Database indexing"},
+        ]
+
+        chosen = self.taker.ensure_domain_focused(domain="knowledge", candidate_pool=pool)
+        self.assertIsNotNone(chosen)
+        self.assertIn(chosen, ["kn_1", "kn_2"])
+
+        chosen_node = [n for n in pool if n["id"] == chosen][0]
+        self.assertEqual(chosen_node["role"], "focused")
+        self.assertTrue(chosen_node["attention_frozen"])
+
+        # Gọi lại lần 2 -> Giữ nguyên Focused đã có
+        chosen_second = self.taker.ensure_domain_focused(domain="knowledge", candidate_pool=pool)
+        self.assertEqual(chosen_second, chosen)
+
+    # =========================================================================
+    # 8. TEST RETRIEVE_WITH_ESCALATION() & ACTIVE CLARIFICATION
+    # =========================================================================
+    def test_retrieve_with_escalation_all_levels(self):
+        """
+        Test toàn bộ 4 cấp độ truy hồi leo thang:
+        - Cấp độ 1: Khớp điểm đơn nhất trong Focused domain (không mở link).
+        - Cấp độ 2: Lan truyền nội cụm Focused domain khi cần cứu vớt.
+        - Cấp độ 3: Nhảy xuyên cụm qua Shared Nodes.
+        - Cấp độ 4 & Fallback: Báo Active Clarification khi cạn kiệt.
+        """
+        pool = [
+            {
+                "id": "usr_tea",
+                "domain": "user",
+                "role": "focused",
+                "cluster_id": "usr_tea",
+                "feature_indices": ["drink", "tea"],
+                "content": "User loves drinking green tea",
+                "links": ["usr_matcha"],
+            },
+            {
+                "id": "usr_matcha",
+                "domain": "user",
+                "role": "branch",
+                "cluster_id": "usr_tea",
+                "feature_indices": ["tea", "matcha"],
+                "content": "User especially enjoys iced matcha latte",
+                "links": ["usr_tea", "shared_cafe"],
+                "is_shared": True,
+                "shared_clusters": ["usr_tea", "env_cafe_foc"],
+            },
+            {
+                "id": "shared_cafe",
+                "domain": "environment",
+                "role": "branch",
+                "cluster_id": "env_cafe_foc",
+                "feature_indices": ["cafe", "place"],
+                "content": "Quiet cafe near campus with wifi",
+                "links": ["usr_matcha"],
+                "is_shared": True,
+                "shared_clusters": ["env_cafe_foc", "usr_tea"],
+            },
+        ]
+
+        # Level 1: Best match đơn điểm
+        r1 = self.taker.retrieve_with_escalation(
+            query_text="green tea",
+            extracted_concepts=["drink", "tea"],
+            focused_domain="user",
+            escalation_level=1,
+            candidate_pool=pool,
+        )
+        self.assertEqual(r1["level"], 1)
+        self.assertFalse(r1["needs_clarification"])
+        self.assertEqual(len(r1["primary_nodes"]), 1)
+        self.assertEqual(r1["primary_nodes"][0]["id"], "usr_tea")
+
+        # Level 2: Intra-cluster rescue
+        r2 = self.taker.retrieve_with_escalation(
+            query_text="matcha",
+            extracted_concepts=["matcha"],
+            focused_domain="user",
+            escalation_level=2,
+            candidate_pool=pool,
+        )
+        self.assertEqual(r2["level"], 2)
+        primary_ids = [n["id"] for n in r2["primary_nodes"]]
+        self.assertIn("usr_matcha", primary_ids)
+
+        # Level 3: Cross-cluster jump qua Shared node
+        r3 = self.taker.retrieve_with_escalation(
+            query_text="cafe campus wifi",
+            extracted_concepts=["cafe"],
+            focused_domain="user",
+            escalation_level=3,
+            candidate_pool=pool,
+        )
+        self.assertEqual(r3["level"], 3)
+        self.assertFalse(r3["needs_clarification"])
+        supp_ids = [n["id"] for n in r3["supporting_nodes"]]
+        self.assertIn("shared_cafe", supp_ids)
+
+        # Level 4 Fallback: Active Clarification khi không tìm thấy gì
+        r4 = self.taker.retrieve_with_escalation(
+            query_text="quantum physics astronaut spaceship",
+            extracted_concepts=["space"],
+            focused_domain="user",
+            escalation_level=4,
+            candidate_pool=pool,
+        )
+        self.assertTrue(r4["needs_clarification"])
+        prompt_lines = self.taker.format_prompt_block(
+            r4["primary_nodes"], r4["supporting_nodes"], needs_clarification=r4["needs_clarification"]
+        )
+        self.assertTrue(any("[MEMORY STATUS]" in line for line in prompt_lines))
+
 
 if __name__ == "__main__":
     unittest.main()
+
