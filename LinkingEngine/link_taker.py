@@ -5,19 +5,20 @@ LinkingEngine / link_taker.py — System-Level Focused Node Selector & Linker
 ĐẶC TẢ VÀ NGUYÊN TẮC:
 1. "links" và "focused" không thuộc quyền của bất kỳ AI/LLM nào mà hoàn toàn
    thuộc quyền điều phối của System (Deterministic Rule-Based / System Engine).
-2. Thư viện được tách riêng biệt để có thể import và tái sử dụng ở nhiều nơi
-   (MemoryModule, Server, Background Jobs, Toolchains).
-3. Giao diện chuẩn:
-   - linktaker.take(): Tự động chọn 1 Focused node, né 20 Focused gần nhất.
+2. Thống nhất thuật ngữ:
+   - "Focused Node" = Node trung tâm.
+   - "Focused Link" = Link xung quanh node trung tâm (trỏ về hoặc gắn trực tiếp với Node trung tâm).
+   - "Branch Node" = Node vệ tinh/nhánh.
+3. Giao diện chuẩn của framework:
+   - linktaker.take(): Tự động chọn 1 Node trung tâm (Focused), né 20 Focused gần nhất.
    - linktaker.link(node_id, focused_id=None): Tự động tìm và ghép các cấp dưới phù hợp nhất.
-   - linktaker.autolink(focused_id): Tự động quét lan truyền ghép toàn bộ mạng lưới cho Focused.
-4. Điều kiện nghiệp vụ:
-   - Ngưỡng nạp vào Focused: Overlap đặc trưng >= 25% (dưới 25% từ chối).
-   - Cấp dưới phải có độ tương thích <= cấp trên (ngang hoặc thấp hơn).
-   - Ưu tiên: Điểm tương đồng cao hơn -> Nội dung ngắn hơn ("ngắn mà đủ").
-   - Chôm chỉa (Steal): Nếu node ở focused khác nhưng bên này vượt trội hơn (> steal_margin).
-   - Shared Link: Nếu độ lệch giữa 2 focused nằm trong khoảng <= shared_margin (được cấp thêm 10 link riêng).
-   - Node Block: Khi node đủ 10 link và không còn slot mở rộng ra ngoài.
+   - linktaker.autolink(focused_id): Tự động reset và quét lan truyền theo tầng đồng tâm cho Focused.
+     BẮT BUỘC chạy trên một Node trung tâm (Focused Node). Nếu chạy trên Branch node thuộc Focused khác
+     sẽ báo lỗi: LinkingError("Linking Error: Required Focused Node").
+   - linktaker.findlink(node_id): Tìm Node trung tâm phù hợp nhất cho node mới; nếu Focused đầy slot
+     thì link vào Branch phù hợp và biến nó thành Shared; nếu không có Focused nào thì tự trở thành Focused.
+   - linktaker.delete(node_id): Xóa sạch node khỏi mọi Focused nó tham gia; nếu Focused bị sụt dưới 25 nodes,
+     tự động kích hoạt autolink() lại từ đầu cho Focused đó.
 """
 
 import json
@@ -40,6 +41,12 @@ MAX_LINKS_PER_NODE = 10
 MIN_OVERLAP_RATIO = 0.25
 STEAL_MARGIN = 0.15
 SHARED_MARGIN = 0.15
+RECLUSTER_THRESHOLD = 25  # Ngưỡng 25 node để kích hoạt autolink lại khi bị sụt giảm
+
+
+class LinkingError(Exception):
+    """Lỗi nghiệp vụ phát sinh từ LinkingEngine."""
+    pass
 
 
 class LinkTaker:
@@ -102,7 +109,7 @@ class LinkTaker:
 
     def record_focused(self, node_id: str) -> None:
         """
-        Ghi nhận một node trở thành Focused (bằng cách chọn tự động hoặc đảo chính).
+        Ghi nhận một node trở thành Node trung tâm (Focused).
         Đẩy vào cuối vector và duy trì độ dài tối đa 20.
         """
         if not node_id:
@@ -116,6 +123,22 @@ class LinkTaker:
                 self.recent_focused = self.recent_focused[-self.max_history:]
             self._save_history()
 
+    def is_focused_node(self, node: Optional[Dict[str, Any]]) -> bool:
+        """Kiểm tra xem một node có phải là Node trung tâm (Focused Node) hay không."""
+        if not node or not isinstance(node, dict):
+            return False
+        nid = str(node.get("id", ""))
+        role = str(node.get("role", "")).lower()
+        cluster_id = str(node.get("cluster_id", ""))
+
+        if role == "focused" or (cluster_id and cluster_id == nid):
+            return True
+
+        if nid in self.recent_focused and (not cluster_id or cluster_id == nid):
+            return True
+
+        return False
+
     # =========================================================================
     # 1. LINKTAKER.TAKE(): CHỌN FOCUSED VÀ NÉ 20 THẰNG GẦN NHẤT
     # =========================================================================
@@ -128,19 +151,10 @@ class LinkTaker:
         return_dict: bool = False,
     ) -> Optional[Union[str, Dict[str, Any]]]:
         """
-        Tự động tìm và chọn ra một node làm Focused.
-
-        Quy trình:
-        1. Thu thập danh sách ứng viên (từ tham số `candidates` hoặc từ `storage.list_nodes(domain)`).
-        2. Loại trừ các node nằm trong `exclude_ids` và các node trong vector lịch sử 20 Focused gần nhất.
-        3. Chọn ngẫu nhiên 1 node trong các ứng viên hợp lệ còn lại.
-        4. Nếu toàn bộ ứng viên đều đã nằm trong lịch sử 20 node gần nhất:
-           -> Fallback chọn node xuất hiện sớm nhất trong lịch sử (Least Recently Used) để không bị nghẽn.
-        5. Ghi nhận node được chọn vào vector lịch sử (nếu auto_record=True).
+        Tự động tìm và chọn ra một Node trung tâm (Focused).
         """
         extra_excludes = set(str(x) for x in (exclude_ids or []))
 
-        # 1. Lấy danh sách ứng viên
         node_dict_map: Dict[str, Dict[str, Any]] = {}
         candidate_ids: List[str] = []
 
@@ -290,7 +304,7 @@ class LinkTaker:
         - Nếu ở Focused khác:
             + 'Chôm chỉa' nếu bên mình phù hợp hơn (> steal_margin).
             + 'Shared link' nếu độ lệch nằm trong khoảng <= shared_margin (cấp thêm 10 slot riêng).
-        - Ưu tiên: Tương đồng cao hơn -> Nội dung ngắn hơn.
+        - Ưu tiên: Tương đồng cao hơn -> Nội dung ngắn hơn ("ngắn mà đủ").
         """
         node_id = str(node_id)
         node_map: Dict[str, Dict[str, Any]] = {}
@@ -326,7 +340,7 @@ class LinkTaker:
             logger.warning("Node %s không tồn tại để link.", node_id)
             return []
 
-        # 3. Xác định focused_id và focused_node
+        # 3. Xác định focused_id và focused_node (Node trung tâm)
         if not focused_id:
             focused_id = (
                 current_node.get("cluster_id")
@@ -410,20 +424,17 @@ class LinkTaker:
                     diff = cand_foc_aff - aff_other
 
                     if diff > steal_margin:
-                        # Bên mình phù hợp hơn hẳn -> Chôm chỉa!
                         action = "steal"
                     elif (
                         abs(diff) <= shared_margin
                         and cand_foc_aff >= min_overlap_ratio
                         and aff_other >= min_overlap_ratio
                     ):
-                        # Độ lệch nhỏ trong ngưỡng -> Shared Link!
                         action = "shared"
                     else:
-                        # Thuộc về bên kia mạnh hơn, bỏ qua
                         continue
 
-            # Ràng buộc 4: Điểm tương đồng và độ súc tích
+            # Ràng buộc 4: Điểm tương đồng và độ súc tích (ngắn hơn ưu tiên trước khi bằng điểm)
             cand_curr_sim = self._compute_affinity(cand, current_node)
             ranking_score = round((cand_curr_sim * 0.6) + (cand_foc_aff * 0.4), 4)
             content_len = len(str(cand.get("content", "")).split())
@@ -534,12 +545,111 @@ class LinkTaker:
         auto_save: bool = True,
     ) -> Dict[str, Any]:
         """
-        Tự động link toàn bộ các node chưa được link cho một Focused cụ thể:
+        Tự động link toàn bộ các node chưa được link cho một Node trung tâm (Focused Node):
+        - BẮT BUỘC tham số đầu vào phải là một Focused Node. Nếu là node thường/branch thuộc
+          Focused khác, báo lỗi: LinkingError("Linking Error: Required Focused Node").
+        - Nếu Focused Node đã có link, tự động reset/xóa sạch toàn bộ link cũ trong cluster
+          (đối với Shared link thì chỉ xóa khoang link của Focused này, giữ nguyên các Focused khác).
         - Quét lan truyền theo từng tầng đồng tâm (F0 -> F1 -> F2 -> ... -> Fn).
-        - Duyệt sạch từng tầng cho đến khi mọi Fn đều là Block hoặc không còn node thỏa mãn.
-        - Tự động xử lý Shared link và Chôm chỉa nếu có xung đột với Focused khác.
         """
         focused_id = str(focused_id)
+        node_map: Dict[str, Dict[str, Any]] = {}
+
+        if candidate_pool is not None:
+            for item in candidate_pool:
+                if isinstance(item, dict) and item.get("id"):
+                    node_map[str(item["id"])] = item
+        else:
+            try:
+                from MemoryModule.storage import storage
+                raw_nodes = storage.list_nodes(domain=domain)
+                for n in raw_nodes:
+                    if n.get("id"):
+                        node_map[str(n["id"])] = n
+            except Exception as e:
+                logger.error("LinkTaker không thể đọc storage trong autolink: %s", e)
+                raise LinkingError(f"Storage read error: {e}")
+
+        focused_node = node_map.get(focused_id)
+        if not focused_node and candidate_pool is None:
+            try:
+                from MemoryModule.storage import storage
+                focused_node = storage.read_node(focused_id)
+                if focused_node:
+                    node_map[focused_id] = focused_node
+            except Exception:
+                pass
+
+        if not focused_node:
+            raise LinkingError("Linking Error: Required Focused Node")
+
+        # RÀNG BUỘC: Buộc phải là một Focused Node (Node trung tâm)
+        if not self.is_focused_node(focused_node):
+            raise LinkingError("Linking Error: Required Focused Node")
+
+        # Đảm bảo vai trò Focused
+        focused_node["role"] = "focused"
+        focused_node["cluster_id"] = focused_id
+        if "shared_clusters" not in focused_node:
+            focused_node["shared_clusters"] = [focused_id]
+
+        # ---------------------------------------------------------------------
+        # RESET TOÀN BỘ LINK CŨ TRONG CLUSTER NÀY NẾU FOCUSED NODE ĐÃ TỪNG LINK
+        # ---------------------------------------------------------------------
+        foc_cl = focused_node.get("cluster_links", {})
+        if focused_id in foc_cl and foc_cl[focused_id]:
+            # Quét dọn các node từng dính líu đến focused_id
+            for nid, n in list(node_map.items()):
+                if nid == focused_id:
+                    continue
+                cl = n.get("cluster_links", {})
+                if focused_id in cl:
+                    # Rút các target liên quan đến focused_id khỏi flattened links
+                    targets_to_purge = set(
+                        l["target_id"] if isinstance(l, dict) else str(l)
+                        for l in cl[focused_id]
+                    )
+                    targets_to_purge.add(focused_id)
+                    del cl[focused_id]
+
+                    curr_links = set(n.get("links", []))
+                    n["links"] = sorted(list(curr_links - targets_to_purge))
+
+                    sc = n.get("shared_clusters", [])
+                    if focused_id in sc:
+                        sc.remove(focused_id)
+
+                    if len(sc) <= 1:
+                        n["is_shared"] = False
+                        n["cluster_id"] = sc[0] if sc else None
+                    else:
+                        n["is_shared"] = True
+
+                    n["role"] = "branch"
+                    n["is_block"] = False
+
+                    if auto_save and candidate_pool is None:
+                        try:
+                            from MemoryModule.storage import storage
+                            storage.update_node(n)
+                        except Exception:
+                            pass
+
+            # Xóa khoang link của focused_node
+            focused_node["cluster_links"][focused_id] = []
+            focused_node["links"] = []
+            focused_node["is_block"] = False
+
+            if auto_save and candidate_pool is None:
+                try:
+                    from MemoryModule.storage import storage
+                    storage.update_node(focused_node)
+                except Exception:
+                    pass
+
+        # ---------------------------------------------------------------------
+        # BẮT ĐẦU QUÉT LAN TRUYỀN ĐỒNG TÂM (CONCENTRIC BFS EXPANSION)
+        # ---------------------------------------------------------------------
         queue = [focused_id]
         visited = {focused_id}
         layers: Dict[int, List[str]] = {0: [focused_id]}
@@ -550,12 +660,6 @@ class LinkTaker:
         stolen_nodes: Set[str] = set()
         blocked_nodes: Set[str] = set()
 
-        node_map: Dict[str, Dict[str, Any]] = {}
-        if candidate_pool is not None:
-            for item in candidate_pool:
-                if isinstance(item, dict) and item.get("id"):
-                    node_map[str(item["id"])] = item
-
         while queue and depth < max_depth:
             next_queue: List[str] = []
 
@@ -563,7 +667,7 @@ class LinkTaker:
                 newly_linked = self.link(
                     node_id=curr_id,
                     focused_id=focused_id,
-                    candidate_pool=candidate_pool,
+                    candidate_pool=candidate_pool or list(node_map.values()),
                     domain=domain,
                     max_links_per_node=max_links_per_node,
                     steal_margin=steal_margin,
@@ -574,10 +678,8 @@ class LinkTaker:
                 total_links_created += len(newly_linked)
 
                 for child_id in newly_linked:
-                    child_node = None
-                    if candidate_pool:
-                        child_node = node_map.get(child_id)
-                    else:
+                    child_node = node_map.get(child_id)
+                    if not child_node and candidate_pool is None:
                         try:
                             from MemoryModule.storage import storage
                             child_node = storage.read_node(child_id)
@@ -594,7 +696,6 @@ class LinkTaker:
 
                     if child_id not in visited:
                         visited.add(child_id)
-                        # Nếu node chưa bị Block thì mới tiếp tục mở rộng ở tầng sau
                         if not (child_node and child_node.get("is_block")):
                             next_queue.append(child_id)
 
@@ -615,6 +716,390 @@ class LinkTaker:
             "status": "completed",
         }
 
+    # =========================================================================
+    # 4. LINKTAKER.FINDLINK(): TÌM FOCUSED PHÙ HỢP NHẤT CHO NODE MỚI
+    # =========================================================================
+    def findlink(
+        self,
+        node_id: str,
+        candidate_pool: Optional[List[Dict[str, Any]]] = None,
+        domain: Optional[str] = None,
+        min_overlap_ratio: float = MIN_OVERLAP_RATIO,
+        max_links_per_node: int = MAX_LINKS_PER_NODE,
+        auto_save: bool = True,
+    ) -> Dict[str, Any]:
+        """
+        Khi có một node mới, findlink() tìm Focused phù hợp nhất lúc đó để link vào:
+        - Nếu có Focused phù hợp và còn slot: link trực tiếp vào Focused.
+        - Nếu có Focused phù hợp nhưng Focused đã hết chỗ: tự động link vào một trong
+          các Branch phù hợp và biến node đó thành Shared (ngoại trừ Focused).
+        - Nếu thật sự không có Focused nào phù hợp (overlap < 25% hoặc chưa có Focused nào):
+          bản thân nó tự trở thành Focused mới (Node trung tâm).
+        """
+        node_id = str(node_id)
+        node_map: Dict[str, Dict[str, Any]] = {}
 
-# Khởi tạo singleton mặc định để import và gọi trực tiếp: linktaker.take(), linktaker.link(), linktaker.autolink()
+        if candidate_pool is not None:
+            for item in candidate_pool:
+                if isinstance(item, dict) and item.get("id"):
+                    node_map[str(item["id"])] = item
+        else:
+            try:
+                from MemoryModule.storage import storage
+                raw_nodes = storage.list_nodes(domain=domain)
+                for n in raw_nodes:
+                    if n.get("id"):
+                        node_map[str(n["id"])] = n
+            except Exception as e:
+                logger.error("LinkTaker không thể đọc storage trong findlink: %s", e)
+                return {"status": "error", "message": str(e)}
+
+        node_data = node_map.get(node_id)
+        if not node_data and candidate_pool is None:
+            try:
+                from MemoryModule.storage import storage
+                node_data = storage.read_node(node_id)
+                if node_data:
+                    node_map[node_id] = node_data
+            except Exception:
+                pass
+
+        if not node_data:
+            return {"status": "error", "message": f"Node {node_id} không tồn tại"}
+
+        # 1. Tìm các Node trung tâm (Focused Nodes) hiện có trong hệ thống
+        existing_focused = [
+            n for n in node_map.values()
+            if n["id"] != node_id and self.is_focused_node(n)
+        ]
+
+        # 2. Nếu chưa có bất kỳ Focused Node nào trong hệ thống -> Tự làm Focused!
+        if not existing_focused:
+            node_data["role"] = "focused"
+            node_data["cluster_id"] = node_id
+            node_data["shared_clusters"] = [node_id]
+            self.record_focused(node_id)
+            if auto_save and candidate_pool is None:
+                try:
+                    from MemoryModule.storage import storage
+                    storage.update_node(node_data)
+                except Exception:
+                    pass
+            return {
+                "action": "became_focused",
+                "node_id": node_id,
+                "focused_id": node_id,
+                "reason": "no_existing_focused",
+            }
+
+        # 3. Chấm điểm tương thích của node mới với các Focused hiện có
+        eligible_focused: List[Tuple[float, float, Dict[str, Any]]] = []
+        for fn in existing_focused:
+            overlap = self._compute_overlap_ratio(node_data, fn)
+            if overlap >= min_overlap_ratio:
+                aff = self._compute_affinity(node_data, fn)
+                eligible_focused.append((aff, overlap, fn))
+
+        # 4. Nếu không có Focused nào đạt >= 25% overlap -> Tự trở thành Focused!
+        if not eligible_focused:
+            node_data["role"] = "focused"
+            node_data["cluster_id"] = node_id
+            node_data["shared_clusters"] = [node_id]
+            self.record_focused(node_id)
+            if auto_save and candidate_pool is None:
+                try:
+                    from MemoryModule.storage import storage
+                    storage.update_node(node_data)
+                except Exception:
+                    pass
+            return {
+                "action": "became_focused",
+                "node_id": node_id,
+                "focused_id": node_id,
+                "reason": "no_matching_focused_above_threshold",
+            }
+
+        # 5. Có Focused phù hợp: Chọn Focused có affinity cao nhất
+        eligible_focused.sort(key=lambda x: (x[0], x[1]), reverse=True)
+        best_aff, best_overlap, best_fn = eligible_focused[0]
+        best_foc_id = str(best_fn["id"])
+
+        foc_cl = best_fn.setdefault("cluster_links", {})
+        foc_links = foc_cl.setdefault(best_foc_id, [])
+
+        # Trường hợp A: Focused còn slot trống (< 10) -> Link thẳng vào Focused!
+        if len(foc_links) < max_links_per_node:
+            foc_links.append({
+                "target_id": node_id,
+                "weight": best_aff,
+                "rel": "branch",
+                "direction": "outward",
+            })
+            node_cl = node_data.setdefault("cluster_links", {})
+            node_cl[best_foc_id] = [{
+                "target_id": best_foc_id,
+                "weight": best_aff,
+                "rel": "focused",
+                "direction": "inward_to_focus",
+            }]
+            node_data["role"] = "branch"
+            node_data["cluster_id"] = best_foc_id
+            node_data["shared_clusters"] = [best_foc_id]
+
+            best_fn["links"] = sorted(list(set(best_fn.get("links", []) + [node_id])))
+            node_data["links"] = sorted(list(set(node_data.get("links", []) + [best_foc_id])))
+
+            if len(foc_links) >= max_links_per_node:
+                best_fn["is_block"] = True
+
+            if auto_save and candidate_pool is None:
+                try:
+                    from MemoryModule.storage import storage
+                    storage.update_node(best_fn)
+                    storage.update_node(node_data)
+                except Exception:
+                    pass
+
+            return {
+                "action": "linked_to_focused",
+                "node_id": node_id,
+                "focused_id": best_foc_id,
+                "target_id": best_foc_id,
+                "affinity": best_aff,
+            }
+
+        # Trường hợp B: Focused đã hết chỗ (>= 10) -> Link vào một Branch phù hợp và biến nó thành Shared!
+        cluster_branches = [
+            n for n in node_map.values()
+            if n["id"] != best_foc_id
+            and n["id"] != node_id
+            and (n.get("cluster_id") == best_foc_id or best_foc_id in n.get("shared_clusters", []))
+        ]
+
+        scored_branches = []
+        for br in cluster_branches:
+            br_cl = br.setdefault("cluster_links", {})
+            br_links = br_cl.setdefault(best_foc_id, [])
+            if len(br_links) < max_links_per_node:
+                aff = self._compute_affinity(node_data, br)
+                scored_branches.append((aff, len(str(br.get("content", "")).split()), br))
+
+        if scored_branches:
+            # Chọn Branch tương đồng cao nhất, nội dung ngắn hơn ưu tiên trước
+            scored_branches.sort(key=lambda x: (x[0], -x[1]), reverse=True)
+            target_br = scored_branches[0][2]
+            target_aff = scored_branches[0][0]
+            target_id = str(target_br["id"])
+
+            target_br["cluster_links"][best_foc_id].append({
+                "target_id": node_id,
+                "weight": target_aff,
+                "rel": "branch",
+                "direction": "outward",
+            })
+            node_data.setdefault("cluster_links", {})[best_foc_id] = [{
+                "target_id": target_id,
+                "weight": target_aff,
+                "rel": "branch",
+                "direction": "inward_to_focus",
+            }]
+            node_data["role"] = "branch"
+            node_data["cluster_id"] = best_foc_id
+            node_data["shared_clusters"] = [best_foc_id]
+
+            # Biến target_br thành Shared Link (do phải gánh thêm liên kết cưỡng bức)
+            target_br["is_shared"] = True
+            sc = target_br.setdefault("shared_clusters", [])
+            if best_foc_id not in sc:
+                sc.append(best_foc_id)
+
+            target_br["links"] = sorted(list(set(target_br.get("links", []) + [node_id])))
+            node_data["links"] = sorted(list(set(node_data.get("links", []) + [target_id])))
+
+            if auto_save and candidate_pool is None:
+                try:
+                    from MemoryModule.storage import storage
+                    storage.update_node(target_br)
+                    storage.update_node(node_data)
+                except Exception:
+                    pass
+
+            return {
+                "action": "linked_to_branch_as_shared",
+                "node_id": node_id,
+                "focused_id": best_foc_id,
+                "target_id": target_id,
+                "affinity": target_aff,
+            }
+
+        # Nếu cả Branch cũng không còn slot nào -> Buộc phải tự trở thành Focused mới
+        node_data["role"] = "focused"
+        node_data["cluster_id"] = node_id
+        node_data["shared_clusters"] = [node_id]
+        self.record_focused(node_id)
+        if auto_save and candidate_pool is None:
+            try:
+                from MemoryModule.storage import storage
+                storage.update_node(node_data)
+            except Exception:
+                pass
+
+        return {
+            "action": "became_focused",
+            "node_id": node_id,
+            "focused_id": node_id,
+            "reason": "cluster_full_became_new_focused",
+        }
+
+    # =========================================================================
+    # 5. LINKTAKER.DELETE(): XÓA NODE & AUTO-RECLUSTER KHI FOCUSED < 25
+    # =========================================================================
+    def delete(
+        self,
+        node_id: str,
+        candidate_pool: Optional[List[Dict[str, Any]]] = None,
+        domain: Optional[str] = None,
+        auto_save: bool = True,
+    ) -> Dict[str, Any]:
+        """
+        Khi có node cần xóa:
+        - Xóa node khỏi mọi Focused nó đang ở trong (gọt sạch link 2 chiều).
+        - Nếu node là Focused Node, hủy đăng ký trong recent_focused.
+        - Đếm số node còn lại trong các Focused bị ảnh hưởng. Nếu Focused nào bị
+          sụt dưới 25 nodes, tự động chạy lại lệnh autolink() từ đầu cho Focused đó.
+        """
+        node_id = str(node_id)
+        node_map: Dict[str, Dict[str, Any]] = {}
+
+        if candidate_pool is not None:
+            for item in candidate_pool:
+                if isinstance(item, dict) and item.get("id"):
+                    node_map[str(item["id"])] = item
+        else:
+            try:
+                from MemoryModule.storage import storage
+                raw_nodes = storage.list_nodes(domain=domain)
+                for n in raw_nodes:
+                    if n.get("id"):
+                        node_map[str(n["id"])] = n
+            except Exception as e:
+                logger.error("LinkTaker không thể đọc storage trong delete: %s", e)
+                return {"status": "error", "message": str(e)}
+
+        target_node = node_map.get(node_id)
+        if not target_node and candidate_pool is None:
+            try:
+                from MemoryModule.storage import storage
+                target_node = storage.read_node(node_id)
+            except Exception:
+                pass
+
+        if not target_node:
+            return {"status": "not_found", "node_id": node_id, "deleted": False}
+
+        # 1. Thu thập các Focused bị ảnh hưởng
+        clusters_affected: Set[str] = set(target_node.get("shared_clusters", []))
+        if target_node.get("cluster_id"):
+            clusters_affected.add(str(target_node["cluster_id"]))
+
+        was_focused = self.is_focused_node(target_node)
+        if was_focused:
+            with self._lock:
+                if node_id in self.recent_focused:
+                    self.recent_focused.remove(node_id)
+                    self._save_history()
+
+        # 2. Gọt sạch mọi link 2 chiều trỏ về node_id ở tất cả các node khác
+        for nid, n in list(node_map.items()):
+            if nid == node_id:
+                continue
+
+            modified = False
+            cl = n.get("cluster_links", {})
+            for foc_key, links_list in list(cl.items()):
+                new_links = [
+                    l for l in links_list
+                    if (l["target_id"] if isinstance(l, dict) else str(l)) != node_id
+                ]
+                if len(new_links) != len(links_list):
+                    cl[foc_key] = new_links
+                    modified = True
+
+            curr_links = n.get("links", [])
+            if node_id in curr_links:
+                n["links"] = [l for l in curr_links if l != node_id]
+                modified = True
+
+            if was_focused and n.get("cluster_id") == node_id:
+                n["cluster_id"] = None
+                n["is_block"] = False
+                modified = True
+
+            if modified and auto_save and candidate_pool is None:
+                try:
+                    from MemoryModule.storage import storage
+                    storage.update_node(n)
+                except Exception:
+                    pass
+
+        # 3. Xóa node vật lý
+        if candidate_pool is not None:
+            if target_node in candidate_pool:
+                candidate_pool.remove(target_node)
+            if node_id in node_map:
+                del node_map[node_id]
+        else:
+            try:
+                from MemoryModule.storage import storage
+                storage.delete_node(node_id)
+                if node_id in node_map:
+                    del node_map[node_id]
+            except Exception as e:
+                logger.warning("Không thể xóa file storage của %s: %s", node_id, e)
+
+        # 4. Kiểm tra ngưỡng 25 nodes cho các Focused bị ảnh hưởng:
+        # Nếu số lượng node trong cụm sụt dưới 25 -> Autolink lại từ đầu!
+        relinked_clusters: List[Dict[str, Any]] = []
+
+        for foc_id in list(clusters_affected):
+            if foc_id == node_id:
+                continue  # Node Focused này đã bị xóa, không autolink nó
+
+            remaining_nodes = [
+                n for n in node_map.values()
+                if n.get("cluster_id") == foc_id or foc_id in n.get("shared_clusters", [])
+            ]
+            remaining_count = len(remaining_nodes)
+
+            if remaining_count < RECLUSTER_THRESHOLD:
+                logger.info(
+                    "Focused %s có số lượng node (%d) < 25 sau khi xóa %s -> Kích hoạt autolink lại!",
+                    foc_id, remaining_count, node_id
+                )
+                try:
+                    report = self.autolink(
+                        focused_id=foc_id,
+                        candidate_pool=candidate_pool or list(node_map.values()),
+                        domain=domain,
+                        auto_save=auto_save,
+                    )
+                    relinked_clusters.append({
+                        "focused_id": foc_id,
+                        "remaining_count": remaining_count,
+                        "autolink_report": report,
+                    })
+                except LinkingError as e:
+                    logger.debug("Không thể autolink %s: %s", foc_id, e)
+
+        return {
+            "status": "success",
+            "deleted_node_id": node_id,
+            "was_focused": was_focused,
+            "clusters_affected": sorted(list(clusters_affected)),
+            "relinked_clusters": relinked_clusters,
+        }
+
+
+# Khởi tạo singleton mặc định để import và gọi trực tiếp:
+# linktaker.take(), linktaker.link(), linktaker.autolink(), linktaker.findlink(), linktaker.delete()
 linktaker = LinkTaker()

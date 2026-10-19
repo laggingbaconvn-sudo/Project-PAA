@@ -4,9 +4,10 @@ LinkingEngine — Independent System Linking Framework for Antigravity Memory Gr
 
 Cung cấp:
 - LinkTaker: Bộ khung tự động tìm và chọn Focused node cấp System.
-- linktaker: Singleton instance được khởi tạo sẵn, gọi bằng linktaker.take().
+- linktaker: Singleton instance được khởi tạo sẵn (take, link, autolink, findlink, delete).
+- LinkingError: Lỗi nghiệp vụ đồ thị liên kết.
 """
 
-from .link_taker import LinkTaker, linktaker
+from .link_taker import LinkTaker, linktaker, LinkingError
 
-__all__ = ["LinkTaker", "linktaker"]
+__all__ = ["LinkTaker", "linktaker", "LinkingError"]

@@ -5,6 +5,10 @@ Bao gồm:
 1. linktaker.take(): Chọn Focused ngẫu nhiên, né 20 Focused gần nhất.
 2. linktaker.link(): Tự động tìm cấp dưới thích hợp, chôm chỉa, shared link, tie-break độ dài, block.
 3. linktaker.autolink(): Quét lan truyền theo tầng đồng tâm cho toàn bộ mạng lưới Focused.
+   - Bắt buộc là Focused Node (LinkingError: Required Focused Node).
+   - Reset toàn bộ link cũ trong cluster trước khi quét lại.
+4. linktaker.findlink(): Tự động tìm Focused phù hợp nhất cho node mới; xử lý khi Focused đầy; tự làm Focused.
+5. linktaker.delete(): Xóa node, gọt sạch link 2 chiều, kích hoạt autolink lại khi cụm dưới 25 nodes.
 """
 
 import os
@@ -18,7 +22,7 @@ ROOT_DIR = os.path.dirname(os.path.abspath(__file__))
 if ROOT_DIR not in sys.path:
     sys.path.insert(0, ROOT_DIR)
 
-from LinkingEngine import LinkTaker, linktaker
+from LinkingEngine import LinkTaker, linktaker, LinkingError
 
 
 class TestLinkTaker(unittest.TestCase):
@@ -31,7 +35,7 @@ class TestLinkTaker(unittest.TestCase):
         shutil.rmtree(self.test_dir, ignore_errors=True)
 
     # =========================================================================
-    # TEST LINKTAKER.TAKE()
+    # 1. TEST LINKTAKER.TAKE()
     # =========================================================================
     def test_basic_take_random_selection(self):
         """Test take chọn 1 node ngẫu nhiên từ danh sách ứng viên."""
@@ -121,7 +125,7 @@ class TestLinkTaker(unittest.TestCase):
         self.assertEqual(len(self.taker.get_history()), 20)
 
     # =========================================================================
-    # TEST LINKTAKER.LINK(): TÌM VÀ GHÉP CẤP DƯỚI THÍCH HỢP
+    # 2. TEST LINKTAKER.LINK(): TÌM VÀ GHÉP CẤP DƯỚI THÍCH HỢP
     # =========================================================================
     def test_link_subordinates_matching(self):
         """Test tìm cấp dưới có độ tương thích <= cấp trên và >= 25% overlap."""
@@ -148,13 +152,10 @@ class TestLinkTaker(unittest.TestCase):
         """Test khi hai ứng viên có cùng độ tương thích đặc trưng, node ngắn hơn được ưu tiên trước."""
         pool = [
             {"id": "foc_1", "feature_indices": [1, 2], "content": "Focused root."},
-            # sub_long có 14 từ
             {"id": "sub_long", "feature_indices": [1, 2], "content": "This is a very long text explaining the exact same features over and over again."},
-            # sub_short có 4 từ
             {"id": "sub_short", "feature_indices": [1, 2], "content": "Short concise memory note."},
         ]
 
-        # Giới hạn chỉ lấy 1 slot
         linked = self.taker.link("foc_1", focused_id="foc_1", candidate_pool=pool, max_links_per_node=1)
         self.assertEqual(len(linked), 1)
         self.assertEqual(linked[0], "sub_short", "Node ngắn hơn phải được ưu tiên ghép trước!")
@@ -164,7 +165,6 @@ class TestLinkTaker(unittest.TestCase):
         pool = [
             {"id": "foc_A", "feature_indices": [10, 20], "content": "Cluster A root"},
             {"id": "foc_B", "feature_indices": [1, 2, 3], "content": "Cluster B root"},
-            # Node X đang ở Cluster A, nhưng thực tế có đặc trưng [1, 2, 3, 99] khớp B vượt trội
             {
                 "id": "node_X",
                 "feature_indices": [1, 2, 3, 99],
@@ -174,7 +174,6 @@ class TestLinkTaker(unittest.TestCase):
             },
         ]
 
-        # Link từ foc_B
         linked = self.taker.link("foc_B", focused_id="foc_B", candidate_pool=pool, steal_margin=0.15)
         self.assertIn("node_X", linked)
 
@@ -188,7 +187,6 @@ class TestLinkTaker(unittest.TestCase):
         pool = [
             {"id": "foc_A", "feature_indices": [1, 2, 99], "content": "Cluster A root"},
             {"id": "foc_B", "feature_indices": [1, 2, 88], "content": "Cluster B root"},
-            # Node S có [1, 2], khớp với cả A và B với độ lệch cực nhỏ <= 0.15
             {
                 "id": "node_S",
                 "feature_indices": [1, 2],
@@ -214,7 +212,6 @@ class TestLinkTaker(unittest.TestCase):
         for i in range(12):
             pool.append({"id": f"child_{i:02d}", "feature_indices": [1, 2], "content": f"Child {i}"})
 
-        # Link với max_links_per_node = 10
         linked = self.taker.link("foc_root", focused_id="foc_root", candidate_pool=pool, max_links_per_node=10)
         self.assertEqual(len(linked), 10)
 
@@ -222,39 +219,196 @@ class TestLinkTaker(unittest.TestCase):
         self.assertEqual(len(foc_root["cluster_links"]["foc_root"]), 10)
         self.assertTrue(foc_root.get("is_block"), "Node đạt 10 link phải được đánh dấu is_block = True!")
 
-        # Gọi link thêm lần nữa khi đã block -> phải trả về []
         linked_again = self.taker.link("foc_root", focused_id="foc_root", candidate_pool=pool, max_links_per_node=10)
         self.assertEqual(linked_again, [])
 
     # =========================================================================
-    # TEST LINKTAKER.AUTOLINK()
+    # 3. TEST LINKTAKER.AUTOLINK()
     # =========================================================================
     def test_autolink_concentric_expansion(self):
         """Test autolink quét lan truyền theo từng tầng đồng tâm F0 -> F1 -> F2."""
         pool = [
-            {"id": "F0", "feature_indices": [1, 2, 3, 4], "content": "Core Focused root"},
-            # Tầng 1: khớp trực tiếp với F0
+            {"id": "F0", "feature_indices": [1, 2, 3, 4], "content": "Core Focused root", "role": "focused"},
             {"id": "F1_a", "feature_indices": [1, 2, 3], "content": "Layer 1 A"},
             {"id": "F1_b", "feature_indices": [1, 2, 4], "content": "Layer 1 B"},
-            # Tầng 2: khớp với F1
             {"id": "F2_a", "feature_indices": [1, 2], "content": "Layer 2 A"},
             {"id": "F2_b", "feature_indices": [1, 3], "content": "Layer 2 B"},
-            # Node lạc loài: dưới 25% overlap
             {"id": "alien", "feature_indices": [99, 100, 101, 102], "content": "Completely unrelated node"},
         ]
 
         result = self.taker.autolink("F0", candidate_pool=pool, max_links_per_node=3)
         self.assertEqual(result["focused_id"], "F0")
         self.assertEqual(result["status"], "completed")
-
-        # F0 phải liên kết với các node hợp lệ
         self.assertGreaterEqual(result["total_nodes_in_cluster"], 4)
         self.assertNotIn("alien", [nid for layer in result["layers"].values() for nid in layer])
-
-        # Kiểm tra cấu trúc phân tầng
         self.assertEqual(result["layers"][0], ["F0"])
         self.assertIn("F1_a", result["layers"][1])
         self.assertIn("F1_b", result["layers"][1])
+
+    def test_autolink_requires_focused_node_error(self):
+        """Test autolink buộc phải chạy trên một Focused Node, nếu chạy trên branch sẽ ném LinkingError."""
+        pool = [
+            {"id": "F0", "feature_indices": [1, 2], "content": "Focused node", "role": "focused"},
+            {"id": "B1", "feature_indices": [1, 2], "content": "Branch node", "role": "branch", "cluster_id": "F0"},
+        ]
+
+        with self.assertRaises(LinkingError) as ctx:
+            self.taker.autolink("B1", candidate_pool=pool)
+        self.assertIn("Linking Error: Required Focused Node", str(ctx.exception))
+
+    def test_autolink_resets_old_links_cleanly(self):
+        """Test khi autolink chạy trên Focused đã có link, nó xóa sạch link cũ và reset về branch."""
+        pool = [
+            {
+                "id": "F0",
+                "feature_indices": [1, 2],
+                "content": "Focused root",
+                "role": "focused",
+                "cluster_links": {"F0": [{"target_id": "OLD_CHILD", "rel": "branch"}]},
+                "links": ["OLD_CHILD"],
+            },
+            {
+                "id": "OLD_CHILD",
+                "feature_indices": [1, 2],
+                "content": "Old child node",
+                "role": "branch",
+                "cluster_id": "F0",
+                "cluster_links": {"F0": [{"target_id": "F0", "rel": "focused"}]},
+                "links": ["F0"],
+            },
+            {
+                "id": "NEW_CHILD",
+                "feature_indices": [1, 2],
+                "content": "New child node",
+            },
+        ]
+
+        # Chạy autolink -> F0 phải reset link cũ với OLD_CHILD và dệt lại toàn bộ
+        report = self.taker.autolink("F0", candidate_pool=pool)
+        self.assertEqual(report["focused_id"], "F0")
+
+        f0 = [n for n in pool if n["id"] == "F0"][0]
+        # Sau khi autolink lại, F0 phải link với cả OLD_CHILD và NEW_CHILD
+        self.assertIn("OLD_CHILD", f0["links"])
+        self.assertIn("NEW_CHILD", f0["links"])
+
+    # =========================================================================
+    # 4. TEST LINKTAKER.FINDLINK(): TÌM FOCUSED CHO NODE MỚI
+    # =========================================================================
+    def test_findlink_became_focused_when_no_focused_or_low_overlap(self):
+        """Test khi chưa có Focused nào hoặc không có Focused nào đạt >= 25% overlap -> Tự làm Focused."""
+        # Trường hợp 1: Chưa có Focused nào trong hệ thống
+        pool1 = [{"id": "node_new", "feature_indices": [1, 2], "content": "Fresh new memory"}]
+        res1 = self.taker.findlink("node_new", candidate_pool=pool1)
+        self.assertEqual(res1["action"], "became_focused")
+        self.assertEqual(res1["focused_id"], "node_new")
+        self.assertEqual(pool1[0]["role"], "focused")
+
+        # Trường hợp 2: Có Focused nhưng overlap < 25%
+        pool2 = [
+            {"id": "foc_tech", "feature_indices": [10, 20, 30, 40], "content": "Python backend", "role": "focused"},
+            {"id": "node_cooking", "feature_indices": [99, 100, 101, 102], "content": "Cooking pasta"},
+        ]
+        res2 = self.taker.findlink("node_cooking", candidate_pool=pool2)
+        self.assertEqual(res2["action"], "became_focused")
+        self.assertEqual(res2["focused_id"], "node_cooking")
+        self.assertEqual(pool2[1]["role"], "focused")
+
+    def test_findlink_links_directly_when_focused_has_room(self):
+        """Test khi có Focused phù hợp (overlap >= 25%) và còn slot trống -> Link thẳng vào Focused."""
+        pool = [
+            {"id": "foc_tea", "feature_indices": [1, 2, 3], "content": "Green tea preferences", "role": "focused"},
+            {"id": "node_matcha", "feature_indices": [1, 2], "content": "Matcha latte fan"},
+        ]
+        res = self.taker.findlink("node_matcha", candidate_pool=pool)
+        self.assertEqual(res["action"], "linked_to_focused")
+        self.assertEqual(res["target_id"], "foc_tea")
+        self.assertEqual(pool[1]["role"], "branch")
+        self.assertIn("foc_tea", pool[1]["links"])
+        self.assertIn("node_matcha", pool[0]["links"])
+
+    def test_findlink_links_to_branch_as_shared_when_focused_is_full(self):
+        """Test khi Focused phù hợp nhưng đã đầy 10 slot -> Tự link vào Branch phù hợp và biến nó thành Shared!"""
+        pool = [
+            {
+                "id": "foc_full",
+                "feature_indices": [1, 2, 3],
+                "content": "Full focused root",
+                "role": "focused",
+                "cluster_links": {"foc_full": [{"target_id": f"dummy_{i}", "rel": "branch"} for i in range(10)]},
+            },
+            {
+                "id": "branch_avail",
+                "feature_indices": [1, 2],
+                "content": "Branch node with spare slots",
+                "role": "branch",
+                "cluster_id": "foc_full",
+                "cluster_links": {"foc_full": [{"target_id": "foc_full", "rel": "focused"}]},
+            },
+            {
+                "id": "node_incoming",
+                "feature_indices": [1, 2],
+                "content": "Incoming new memory node",
+            },
+        ]
+
+        res = self.taker.findlink("node_incoming", candidate_pool=pool)
+        self.assertEqual(res["action"], "linked_to_branch_as_shared")
+        self.assertEqual(res["target_id"], "branch_avail")
+
+        br_node = [n for n in pool if n["id"] == "branch_avail"][0]
+        self.assertTrue(br_node.get("is_shared"), "Branch được link cưỡng bức phải biến thành Shared!")
+        self.assertIn("node_incoming", br_node["links"])
+
+    # =========================================================================
+    # 5. TEST LINKTAKER.DELETE(): XÓA NODE & AUTO-RECLUSTER KHI FOCUSED < 25
+    # =========================================================================
+    def test_delete_cleans_links_and_relinks_when_cluster_under_25(self):
+        """Test xóa node dọn sạch mọi link 2 chiều và tự động chạy lại autolink khi cụm < 25 nodes."""
+        pool = [
+            {
+                "id": "foc_target",
+                "feature_indices": [1, 2],
+                "content": "Focused node for cluster",
+                "role": "focused",
+                "cluster_id": "foc_target",
+            },
+            {
+                "id": "del_node",
+                "feature_indices": [1, 2],
+                "content": "Node to be deleted",
+                "role": "branch",
+                "cluster_id": "foc_target",
+            },
+            {
+                "id": "other_node",
+                "feature_indices": [1, 2],
+                "content": "Other member of cluster",
+                "role": "branch",
+                "cluster_id": "foc_target",
+            },
+        ]
+
+        # Thiết lập liên kết giữa các node
+        self.taker.link("foc_target", focused_id="foc_target", candidate_pool=pool)
+
+        foc_target = pool[0]
+        self.assertIn("del_node", foc_target["links"])
+
+        # Xóa del_node -> Vì cụm foc_target có 2 nodes còn lại (< 25), nó kích hoạt autolink lại!
+        del_report = self.taker.delete("del_node", candidate_pool=pool)
+        self.assertEqual(del_report["status"], "success")
+        self.assertEqual(del_report["deleted_node_id"], "del_node")
+
+        # del_node phải bị xóa khỏi pool
+        self.assertNotIn("del_node", [n["id"] for n in pool])
+
+        # Link trỏ về del_node ở foc_target phải biến mất
+        self.assertNotIn("del_node", foc_target["links"])
+
+        # Cụm < 25 phải có báo cáo autolink được kích hoạt lại
+        self.assertEqual(len(del_report["relinked_clusters"]), 1)
+        self.assertEqual(del_report["relinked_clusters"][0]["focused_id"], "foc_target")
 
 
 if __name__ == "__main__":
