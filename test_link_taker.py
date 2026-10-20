@@ -22,7 +22,15 @@ ROOT_DIR = os.path.dirname(os.path.abspath(__file__))
 if ROOT_DIR not in sys.path:
     sys.path.insert(0, ROOT_DIR)
 
-from LinkingEngine import LinkTaker, linktaker, LinkingError
+from LinkingEngine import (
+    LinkTaker,
+    linktaker,
+    LinkingError,
+    RequiredFocusedNodeError,
+    CrossDomainUsurpationError,
+    NodeNotFoundError,
+    StorageLinkingError,
+)
 
 
 class TestLinkTaker(unittest.TestCase):
@@ -658,6 +666,103 @@ class TestLinkTaker(unittest.TestCase):
             r4["primary_nodes"], r4["supporting_nodes"], needs_clarification=r4["needs_clarification"]
         )
         self.assertTrue(any("[MEMORY STATUS]" in line for line in prompt_lines))
+
+    # =========================================================================
+    # 9. TEST EXCEPTIONS SEPARATION & ANTI-CLIQUE / SIBLING ISOLATION
+    # =========================================================================
+    def test_exceptions_hierarchy(self):
+        """Test toàn bộ Exception mới tách file kế thừa chuẩn từ LinkingError."""
+        self.assertTrue(issubclass(RequiredFocusedNodeError, LinkingError))
+        self.assertTrue(issubclass(CrossDomainUsurpationError, LinkingError))
+        self.assertTrue(issubclass(NodeNotFoundError, LinkingError))
+        self.assertTrue(issubclass(StorageLinkingError, LinkingError))
+
+        # Đảm bảo ném đúng specialized error và vẫn bắt được bằng LinkingError
+        with self.assertRaises(RequiredFocusedNodeError):
+            raise RequiredFocusedNodeError("Test required focused")
+
+        with self.assertRaises(LinkingError):
+            raise CrossDomainUsurpationError("Test coup attempt")
+
+    def test_no_sibling_cross_linking_clique_in_f1(self):
+        """
+        FIX BUG: Kiểm tra không bao giờ xảy ra lỗi 'Anh em cùng tầng F1 tự link lẫn nhau'.
+        Focused Node (F0) liên kết với 10 node Branch F1 (A, B, C, D, E, F, G, H, I, J).
+        Khi quét xuống dưới:
+        - A KHÔNG ĐƯỢC tự link với B, C, D... J.
+        - Mỗi node F1 chỉ có đúng 1 link duy nhất (hướng về F0).
+        - Toàn bộ 10 node F1 đều còn nguyên 9 slot trống, KHÔNG BỊ BIẾN THÀNH BLOCK NODE!
+        """
+        # Tạo F0 và 10 ứng viên F1 có điểm tương đồng giảm dần nhẹ
+        pool = [
+            {
+                "id": "F0",
+                "feature_indices": [1, 2, 3, 4, 5],
+                "content": "Core Focused Node root",
+                "role": "focused",
+            }
+        ]
+        sibling_names = ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J"]
+        for name in sibling_names:
+            pool.append({
+                "id": name,
+                "feature_indices": [1, 2, 3],
+                "content": f"Branch node {name} at layer F1",
+            })
+
+        # Chạy autolink trên F0
+        report = self.taker.autolink("F0", candidate_pool=pool, max_links_per_node=10)
+        self.assertEqual(report["focused_id"], "F0")
+        self.assertEqual(report["status"], "completed")
+
+        f0 = [n for n in pool if n["id"] == "F0"][0]
+        self.assertEqual(len(f0["links"]), 10)
+        self.assertEqual(set(f0["links"]), set(sibling_names))
+
+        # Kiểm tra từng node F1: TUYỆT ĐỐI không link với bất kỳ anh em nào
+        for name in sibling_names:
+            node = [n for n in pool if n["id"] == name][0]
+            # Link của node F1 chỉ được chứa F0
+            self.assertEqual(node["links"], ["F0"], f"Node {name} chỉ được phép link với F0, không được link với anh em!")
+            # Node F1 không được bị cạn slot hay bị đánh dấu is_block
+            self.assertFalse(node.get("is_block", False), f"Node {name} phải còn 9 slot trống, không được biến thành Block Node!")
+
+    def test_downward_multi_branch_converging_to_lower_block(self):
+        """
+        Test đúng định nghĩa Block Node:
+        Nhiều node F1 ở trên cùng link xuống MỘT node F2 ở dưới.
+        Node F2 nhận các link từ các node gần Focus hơn, và khi đầy slot thì biến thành Block Node!
+        """
+        pool = [
+            {
+                "id": "F0",
+                "feature_indices": [1, 2, 3, 4],
+                "content": "Core root",
+                "role": "focused",
+            },
+            {"id": "F1_1", "feature_indices": [1, 2, 3], "content": "Branch F1 1"},
+            {"id": "F1_2", "feature_indices": [1, 2, 3], "content": "Branch F1 2"},
+            {"id": "F2_target", "feature_indices": [1, 2], "content": "Subordinate at F2"},
+        ]
+
+        # autolink với max_links_per_node=2 để F2_target nhanh chóng thành block
+        report = self.taker.autolink("F0", candidate_pool=pool, max_links_per_node=2)
+
+        f1_1 = [n for n in pool if n["id"] == "F1_1"][0]
+        f1_2 = [n for n in pool if n["id"] == "F1_2"][0]
+        f2 = [n for n in pool if n["id"] == "F2_target"][0]
+
+        # F1_1 và F1_2 không link với nhau
+        self.assertNotIn("F1_2", f1_1["links"])
+        self.assertNotIn("F1_1", f1_2["links"])
+
+        # Nhưng cả F1_1 và F1_2 đều link xuống F2_target
+        self.assertIn("F2_target", f1_1["links"])
+        self.assertIn("F2_target", f1_2["links"])
+
+        # F2_target nhận 2 link từ cấp trên (F1_1 và F1_2) -> đạt limit 2 -> trở thành Block Node!
+        self.assertTrue(f2.get("is_block"))
+        self.assertEqual(set(f2["links"]), {"F1_1", "F1_2"})
 
 
 if __name__ == "__main__":

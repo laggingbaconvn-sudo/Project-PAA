@@ -39,6 +39,14 @@ import re
 import threading
 from typing import Any, Dict, Iterable, List, Optional, Set, Tuple, Union
 
+from .exceptions import (
+    LinkingError,
+    RequiredFocusedNodeError,
+    CrossDomainUsurpationError,
+    NodeNotFoundError,
+    StorageLinkingError,
+)
+
 logger = logging.getLogger("LinkingEngine.LinkTaker")
 
 # Cấu hình hằng số mặc định
@@ -52,11 +60,6 @@ MIN_OVERLAP_RATIO = 0.25
 STEAL_MARGIN = 0.15
 SHARED_MARGIN = 0.15
 RECLUSTER_THRESHOLD = 25  # Ngưỡng 25 node để kích hoạt autolink lại khi bị sụt giảm
-
-
-class LinkingError(Exception):
-    """Lỗi nghiệp vụ phát sinh từ LinkingEngine."""
-    pass
 
 
 class LinkTaker:
@@ -292,6 +295,50 @@ class LinkTaker:
         jaccard = intersection / union_size if union_size > 0 else 0.0
         return round((overlap * 0.6) + (jaccard * 0.4), 4)
 
+    @staticmethod
+    def _compute_cluster_depth(
+        node_id: str,
+        focused_id: str,
+        node_map: Dict[str, Dict[str, Any]],
+    ) -> float:
+        """
+        Tính khoảng cách ngắn nhất (depth/layer) từ node_id đến focused_id trong mạng cluster_links[focused_id].
+        - focused_id: depth = 0.0
+        - F1 (nối trực tiếp với focused_id): depth = 1.0
+        - F2: depth = 2.0
+        - Node chưa thuộc cụm (hoặc chưa có đường nối tới focused_id): depth = float('inf')
+        """
+        if node_id == focused_id:
+            return 0.0
+
+        node = node_map.get(node_id)
+        if not node:
+            return float("inf")
+
+        cl = node.get("cluster_links", {}).get(focused_id, [])
+        if not cl:
+            return float("inf")
+
+        visited = {node_id}
+        queue: List[Tuple[str, int]] = [(node_id, 0)]
+
+        while queue:
+            curr_id, dist = queue.pop(0)
+            curr_node = node_map.get(curr_id)
+            if not curr_node:
+                continue
+
+            links = curr_node.get("cluster_links", {}).get(focused_id, [])
+            for l in links:
+                target_id = l["target_id"] if isinstance(l, dict) else str(l)
+                if target_id == focused_id:
+                    return float(dist + 1)
+                if target_id not in visited:
+                    visited.add(target_id)
+                    queue.append((target_id, dist + 1))
+
+        return float("inf")
+
     # =========================================================================
     # 2. LINKTAKER.LINK(): TỰ ĐỘNG TÌM VÀ GHÉP CẤP DƯỚI THÍCH HỢP NHẤT
     # =========================================================================
@@ -390,11 +437,20 @@ class LinkTaker:
             current_node["is_block"] = True
             return []
 
-        # 5. Tính độ tương thích của current_node với focused_node
+        # 5. Tính độ tương thích của current_node với focused_node và xác định depth tầng
         if current_node["id"] == focused_id:
             current_aff = 1.0
         else:
             current_aff = self._compute_affinity(current_node, focused_node)
+
+        depth_cache: Dict[str, float] = {}
+
+        def get_node_depth(nid: str) -> float:
+            if nid not in depth_cache:
+                depth_cache[nid] = self._compute_cluster_depth(nid, focused_id, node_map)
+            return depth_cache[nid]
+
+        current_depth = get_node_depth(node_id)
 
         # 6. Các node đã link trực tiếp với current_node
         already_linked = set(
@@ -409,6 +465,18 @@ class LinkTaker:
 
         for c_id, cand in node_map.items():
             if c_id in already_linked:
+                continue
+
+            # Ràng buộc 0: Kiểm tra slot khả dụng của ứng viên
+            c_foc_links = cand.get("cluster_links", {}).get(focused_id, [])
+            if len(c_foc_links) >= max_links_per_node or cand.get("is_block"):
+                continue
+
+            # RÀNG BUỘC CHỐNG CLIQUE/ANH EM CÙNG TẦNG TỰ LINK NHAU:
+            # Cấp dưới bắt buộc phải ở tầng sâu hơn (depth > current_depth)
+            # hoặc là node tự do chưa vào cụm (depth = inf). Tuyệt đối cấm link với anh em cùng tầng hoặc cấp trên.
+            cand_depth = get_node_depth(c_id)
+            if cand_depth <= current_depth:
                 continue
 
             # Ràng buộc 1: Overlap tối thiểu >= 25% với focused
@@ -589,7 +657,7 @@ class LinkTaker:
                         node_map[str(n["id"])] = n
             except Exception as e:
                 logger.error("LinkTaker không thể đọc storage trong autolink: %s", e)
-                raise LinkingError(f"Storage read error: {e}")
+                raise StorageLinkingError(f"Storage read error: {e}")
 
         focused_node = node_map.get(focused_id)
         if not focused_node and candidate_pool is None:
@@ -602,11 +670,11 @@ class LinkTaker:
                 pass
 
         if not focused_node:
-            raise LinkingError("Linking Error: Required Focused Node")
+            raise RequiredFocusedNodeError("Linking Error: Required Focused Node")
 
         # RÀNG BUỘC: Buộc phải là một Focused Node (Node trung tâm)
         if not self.is_focused_node(focused_node):
-            raise LinkingError("Linking Error: Required Focused Node")
+            raise RequiredFocusedNodeError("Linking Error: Required Focused Node")
 
         # Đảm bảo vai trò Focused
         focused_node["role"] = "focused"
@@ -1172,7 +1240,7 @@ class LinkTaker:
                     if n.get("id"):
                         node_map[str(n["id"])] = n
             except Exception as e:
-                raise LinkingError(f"Storage error in usurp: {e}")
+                raise StorageLinkingError(f"Storage error in usurp: {e}")
 
         old_foc = node_map.get(focused_id)
         if not old_foc and candidate_pool is None:
@@ -1195,13 +1263,13 @@ class LinkTaker:
                 pass
 
         if not old_foc or not branch_node:
-            raise LinkingError(f"Node không tồn tại để đảo chính: {focused_id} hoặc {branch_id}")
+            raise NodeNotFoundError(f"Node không tồn tại để đảo chính: {focused_id} hoặc {branch_id}")
 
         # 1. KIỂM TRA CHỦ QUYỀN CHÂU LỤC (CẤM ĐẢO CHÍNH XUYÊN DOMAIN)
         old_dom = old_foc.get("domain")
         br_dom = branch_node.get("domain")
         if old_dom and br_dom and old_dom != br_dom:
-            raise LinkingError("Cross-Domain Usurpation Prohibited: Branch from different domain cannot overthrow Focused Node")
+            raise CrossDomainUsurpationError("Cross-Domain Usurpation Prohibited: Branch from different domain cannot overthrow Focused Node")
 
         # 2. GIÁNG CẤP FOCUSED CŨ
         old_foc["role"] = "branch"
