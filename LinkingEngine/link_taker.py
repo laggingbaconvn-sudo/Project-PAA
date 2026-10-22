@@ -1443,7 +1443,230 @@ class LinkTaker:
         return chosen_id
 
     # =========================================================================
-    # 8. TRUY HỒI LEO THANG 4 CẤP ĐỘ & ACTIVE CLARIFICATION
+    # 8. LINKTAKER.AUTOFORM(): TỰ ĐỘNG TẠO LINK CHO TOÀN BỘ DỮ LIỆU & ĐIỀU CHỈNH
+    # =========================================================================
+    def autoform(
+        self,
+        candidate_pool: Optional[List[Dict[str, Any]]] = None,
+        domains: Optional[List[str]] = None,
+        min_overlap_ratio: float = MIN_OVERLAP_RATIO,
+        max_links_per_node: int = MAX_LINKS_PER_NODE,
+        steal_margin: float = STEAL_MARGIN,
+        shared_margin: float = SHARED_MARGIN,
+        max_depth: int = 10,
+        auto_save: bool = True,
+    ) -> Dict[str, Any]:
+        """
+        Chế độ AUTOFORM: Tự động tạo link cho toàn bộ dữ liệu, tự thêm focused, tự điều chỉnh cho đúng yêu cầu:
+        1. Thu thập toàn bộ nodes từ candidate_pool hoặc physical storage across domains.
+        2. Bảo đảm mỗi Domain luôn có ít nhất 1 Focused Node mỏ neo ban đầu.
+        3. Chạy autolink quét đồng tâm cho các Focused Node.
+        4. Tự động phát hiện các Orphan Nodes (node chưa có link hoặc chưa thuộc cụm nào):
+           - findlink để ghép vào cụm phù hợp.
+           - Nếu không có cụm nào đạt >= 25% overlap -> tự động THĂNG CẤP thành Focused Node mới.
+           - Khi có Focused mới, kích hoạt autolink tiếp để hút các orphan còn lại.
+        5. Tự điều chỉnh toàn cục theo đúng định luật kiến trúc:
+           - Ràng buộc Cross-Domain: Mọi node xuyên domain bắt buộc chuyển thành is_shared = True.
+           - Giới hạn 10 links/node: Đạt 10 links tự động kích hoạt is_block = True.
+           - Bảo toàn mỏ neo Focused: role = 'focused', cluster_id = node_id, is_shared = False.
+        6. Đồng bộ lưu storage nếu auto_save=True.
+        """
+        target_domains = domains or ["user", "knowledge", "environment", "self"]
+        node_map: Dict[str, Dict[str, Any]] = {}
+
+        if candidate_pool is not None:
+            for item in candidate_pool:
+                if isinstance(item, dict) and item.get("id"):
+                    node_map[str(item["id"])] = item
+        else:
+            try:
+                from MemoryModule.storage import storage
+                for d in target_domains:
+                    raw_nodes = storage.list_nodes(domain=d)
+                    for n in raw_nodes:
+                        if n.get("id"):
+                            node_map[str(n["id"])] = n
+            except Exception as e:
+                logger.error("autoform: Không thể đọc storage: %s", e)
+                raise StorageLinkingError(f"Storage read error in autoform: {e}")
+
+        if not node_map:
+            return {
+                "status": "empty",
+                "total_nodes": 0,
+                "total_clusters": 0,
+                "focused_nodes": [],
+                "shared_nodes": [],
+                "blocked_nodes": [],
+                "clusters_detail": {},
+            }
+
+        # GIAI ĐOẠN 1: BẢO ĐẢM MỖI DOMAIN CÓ ÍT NHẤT 1 FOCUSED NODE
+        domain_groups: Dict[str, List[Dict[str, Any]]] = {}
+        for n in node_map.values():
+            d = str(n.get("domain", "user"))
+            domain_groups.setdefault(d, []).append(n)
+
+        for d, d_nodes in domain_groups.items():
+            has_focused = any(self.is_focused_node(n) for n in d_nodes)
+            if not has_focused and d_nodes:
+                # Chọn node có importance hoặc feature count cao nhất làm Focused mỏ neo ban đầu
+                best_node = max(
+                    d_nodes,
+                    key=lambda x: (
+                        float(x.get("importance", 10.0)),
+                        len(self._extract_feature_set(x))
+                    )
+                )
+                best_id = str(best_node["id"])
+                best_node["role"] = "focused"
+                best_node["cluster_id"] = best_id
+                best_node["is_shared"] = False
+                best_node["shared_clusters"] = [best_id]
+                self.record_focused(best_id)
+                logger.info("autoform: Khởi tạo mỏ neo Focused [%s] cho domain '%s'", best_id, d)
+
+        # GIAI ĐOẠN 2: CHẠY AUTOLINK CHO TẤT CẢ FOCUSED NODES HIỆN TẠI
+        pool_list = list(node_map.values())
+        initial_focused = [n["id"] for n in pool_list if self.is_focused_node(n)]
+        clusters_detail: Dict[str, Any] = {}
+
+        for fid in initial_focused:
+            report = self.autolink(
+                focused_id=fid,
+                candidate_pool=pool_list,
+                min_overlap_ratio=min_overlap_ratio,
+                max_links_per_node=max_links_per_node,
+                steal_margin=steal_margin,
+                shared_margin=shared_margin,
+                max_depth=max_depth,
+                auto_save=False,
+                auto=True,
+            )
+            clusters_detail[fid] = report
+
+        # GIAI ĐOẠN 3: TỰ ĐỘNG PHÁT HIỆN ORPHANS VÀ TỰ THÊM FOCUSED MỚI
+        for _ in range(5):
+            orphans = []
+            for n in pool_list:
+                nid = str(n["id"])
+                if self.is_focused_node(n):
+                    continue
+                n_links = n.get("links", [])
+                n_cid = n.get("cluster_id")
+                if not n_links or not n_cid or n_cid not in node_map:
+                    orphans.append(n)
+
+            if not orphans:
+                break
+
+            orphans.sort(
+                key=lambda x: (
+                    float(x.get("importance", 10.0)),
+                    len(self._extract_feature_set(x))
+                ),
+                reverse=True
+            )
+
+            new_focused_added = False
+            for orphan in orphans:
+                oid = str(orphan["id"])
+                if not orphan.get("links") or not orphan.get("cluster_id"):
+                    find_res = self.findlink(
+                        node_id=oid,
+                        candidate_pool=pool_list,
+                        min_overlap_ratio=min_overlap_ratio,
+                        max_links_per_node=max_links_per_node,
+                        auto_save=False,
+                    )
+                    if find_res.get("action") == "became_focused":
+                        new_foc_id = find_res.get("focused_id", oid)
+                        self.record_focused(new_foc_id)
+                        rep = self.autolink(
+                            focused_id=new_foc_id,
+                            candidate_pool=pool_list,
+                            min_overlap_ratio=min_overlap_ratio,
+                            max_links_per_node=max_links_per_node,
+                            steal_margin=steal_margin,
+                            shared_margin=shared_margin,
+                            max_depth=max_depth,
+                            auto_save=False,
+                            auto=True,
+                        )
+                        clusters_detail[new_foc_id] = rep
+                        new_focused_added = True
+
+            if not new_focused_added:
+                break
+
+        # GIAI ĐOẠN 4: TỰ ĐIỀU CHỈNH TOÀN CỤC CHO ĐÚNG RÀNG BUỘC KIẾN TRÚC
+        shared_nodes_set: Set[str] = set()
+        blocked_nodes_set: Set[str] = set()
+        final_focused_set: Set[str] = set()
+
+        for n in pool_list:
+            nid = str(n["id"])
+            n_domain = str(n.get("domain", "user"))
+            n_links = list(dict.fromkeys(n.get("links", [])))
+            n["links"] = n_links
+
+            # 1. Ràng buộc Focused Node
+            if self.is_focused_node(n):
+                n["role"] = "focused"
+                n["cluster_id"] = nid
+                n["is_shared"] = False
+                final_focused_set.add(nid)
+                self.record_focused(nid)
+
+            # 2. Ràng buộc Giới hạn 10 slots & is_block
+            if len(n_links) >= max_links_per_node:
+                n["is_block"] = True
+                n["links"] = n_links[:max_links_per_node]
+                blocked_nodes_set.add(nid)
+            else:
+                n["is_block"] = False
+
+            # 3. Ràng buộc Chủ quyền Châu lục & Xuyên Domain
+            is_cross_domain = False
+            for target_id in n.get("links", []):
+                target_node = node_map.get(target_id)
+                if target_node:
+                    t_domain = str(target_node.get("domain", "user"))
+                    if t_domain != n_domain:
+                        is_cross_domain = True
+                        break
+
+            sc = n.get("shared_clusters", [])
+            if len(sc) > 1 or is_cross_domain:
+                if not self.is_focused_node(n):
+                    n["is_shared"] = True
+                    shared_nodes_set.add(nid)
+
+            if n.get("is_shared"):
+                shared_nodes_set.add(nid)
+
+        # GIAI ĐOẠN 5: AUTO-SAVE NẾU YÊU CẦU
+        if auto_save and candidate_pool is None:
+            try:
+                from MemoryModule.storage import storage
+                for n in pool_list:
+                    storage.update_node(n)
+                logger.info("autoform: Đã lưu thành công %d nodes vào Physical Storage", len(pool_list))
+            except Exception as e:
+                logger.error("autoform: Lỗi lưu storage: %s", e)
+
+        return {
+            "status": "completed",
+            "total_nodes": len(pool_list),
+            "total_clusters": len(final_focused_set),
+            "focused_nodes": sorted(list(final_focused_set)),
+            "shared_nodes": sorted(list(shared_nodes_set)),
+            "blocked_nodes": sorted(list(blocked_nodes_set)),
+            "clusters_detail": clusters_detail,
+        }
+
+    # =========================================================================
+    # 9. TRUY HỒI LEO THANG 4 CẤP ĐỘ & ACTIVE CLARIFICATION
     # =========================================================================
     def retrieve_with_escalation(
         self,

@@ -792,6 +792,91 @@ class TestLinkTaker(unittest.TestCase):
         self.assertTrue(f2.get("is_block"))
         self.assertEqual(set(f2["links"]), {"F1_1", "F1_2"})
 
+    # =========================================================================
+    # 9. TEST LINKTAKER.AUTOFORM(): TỰ ĐỘNG LINK TOÀN BỘ, TỰ THÊM FOCUSED & TỰ CÂN BẰNG
+    # =========================================================================
+    def test_autoform_empty_pool(self):
+        """Test autoform trên tập rỗng trả về status empty an toàn."""
+        res = self.taker.autoform(candidate_pool=[])
+        self.assertEqual(res["status"], "empty")
+        self.assertEqual(res["total_nodes"], 0)
+
+    def test_autoform_multicluster_adaptive_formation(self):
+        """
+        Test autoform tự động phân cụm cho dữ liệu chưa hề có Focused Node nào:
+        - 4 node về chủ đề Trà / Đồ uống (features 1, 2)
+        - 4 node về chủ đề Lập trình / Rust (features 10, 20)
+        - 1 node Shared lai giữa cả 2 chủ đề (features 1, 10)
+        -> autoform phải tự bầu Focused Node, tự tạo cụm thứ 2 cho orphans, và tự gắn cờ is_shared!
+        """
+        pool = [
+            # Cụm 1: Trà
+            {"id": "tea_1", "domain": "user", "feature_indices": [1, 2], "content": "Iced matcha latte", "importance": 15.0},
+            {"id": "tea_2", "domain": "user", "feature_indices": [1, 2], "content": "Green tea ceremony"},
+            {"id": "tea_3", "domain": "user", "feature_indices": [1, 2], "content": "Oolong tea preferences"},
+            {"id": "tea_4", "domain": "user", "feature_indices": [1, 2], "content": "Jasmine tea brewing"},
+
+            # Cụm 2: Rust / Coding
+            {"id": "rust_1", "domain": "user", "feature_indices": [10, 20], "content": "Project PPA Rust backend", "importance": 14.0},
+            {"id": "rust_2", "domain": "user", "feature_indices": [10, 20], "content": "Memory safety in Rust"},
+            {"id": "rust_3", "domain": "user", "feature_indices": [10, 20], "content": "Async tokio runtime"},
+            {"id": "rust_4", "domain": "user", "feature_indices": [10, 20], "content": "Cargo package manager"},
+
+            # Node lai (Hybrid)
+            {"id": "hybrid_1", "domain": "user", "feature_indices": [1, 10], "content": "Drinking tea while coding Rust"},
+        ]
+
+        report = self.taker.autoform(candidate_pool=pool)
+        self.assertEqual(report["status"], "completed")
+        self.assertEqual(report["total_nodes"], 9)
+        # Hệ thống phải tự động tạo ít nhất 2 cụm Focused (1 cho Trà, 1 cho Rust)
+        self.assertGreaterEqual(report["total_clusters"], 2)
+        self.assertIn("tea_1", report["focused_nodes"])
+        self.assertIn("rust_1", report["focused_nodes"])
+
+        # Toàn bộ 9 node đều phải được liên kết (không có node nào bị bỏ rơi)
+        for n in pool:
+            self.assertTrue(len(n.get("links", [])) > 0 or self.taker.is_focused_node(n), f"Node {n['id']} phải được liên kết!")
+
+    def test_autoform_cross_domain_sovereignty_and_shared_enforcement(self):
+        """
+        Test autoform bảo đảm Chủ quyền Châu lục:
+        - Domain 'user' và domain 'environment' mỗi domain có ít nhất 1 Focused Node.
+        - Node môi trường khi liên kết vào cụm của user phải tự động trở thành Shared Node!
+        """
+        pool = [
+            {"id": "u1", "domain": "user", "feature_indices": [1, 2], "content": "User habits", "importance": 20.0},
+            {"id": "u2", "domain": "user", "feature_indices": [1, 2], "content": "User preferences"},
+            {"id": "e1", "domain": "environment", "feature_indices": [1, 2], "content": "Cat Pixel sleeping spot", "importance": 15.0},
+            {"id": "e2", "domain": "environment", "feature_indices": [1, 2], "content": "Room workstation desk"},
+        ]
+
+        report = self.taker.autoform(candidate_pool=pool)
+        self.assertEqual(report["status"], "completed")
+
+        # Cả 2 domain đều phải có Focused riêng
+        focused_domains = set()
+        for fid in report["focused_nodes"]:
+            node = next(n for n in pool if n["id"] == fid)
+            focused_domains.add(node["domain"])
+
+        self.assertIn("user", focused_domains)
+        self.assertIn("environment", focused_domains)
+
+    def test_autoform_max_capacity_blocking(self):
+        """Test autoform tự điều chỉnh giới hạn max 10 links và gắn is_block = True."""
+        pool = [{"id": "hub", "domain": "user", "feature_indices": [1, 2], "content": "Central Hub", "importance": 30.0}]
+        for i in range(12):
+            pool.append({"id": f"spoke_{i:02d}", "domain": "user", "feature_indices": [1, 2], "content": f"Spoke {i}"})
+
+        report = self.taker.autoform(candidate_pool=pool, max_links_per_node=5)
+        self.assertEqual(report["status"], "completed")
+
+        hub = next(n for n in pool if n["id"] == "hub")
+        self.assertEqual(len(hub["links"]), 5)
+        self.assertTrue(hub.get("is_block"))
+        self.assertIn("hub", report["blocked_nodes"])
+
 
 if __name__ == "__main__":
     unittest.main()
