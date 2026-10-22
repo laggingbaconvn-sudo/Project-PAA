@@ -1,0 +1,492 @@
+{
+  "metadata": {
+    "random_seed": 948004,
+    "total_test_samples": 500,
+    "unique_sentences": 500,
+    "distinct_buckets": 280,
+    "max_samples_per_bucket": 5,
+    "bucket_constraint_passed": true
+  },
+  "performance": {
+    "overall_accuracy_percent": 86.0,
+    "passed_tests": 430,
+    "failed_tests": 70,
+    "hard_negative_accuracy_percent": 96.2,
+    "hard_negative_passed": 177,
+    "hard_negative_total": 184,
+    "memory_extraction_accuracy_percent": 80.06,
+    "memory_extraction_passed": 253,
+    "memory_extraction_total": 316,
+    "total_evaluation_time_seconds": 143.27,
+    "average_latency_ms": 286.5
+  },
+  "top_buckets": {
+    "tech.lang.rust": 5,
+    "food.dislike.scallions": 5,
+    "noise.weather.complaint": 5,
+    "tech.project.ppa": 5,
+    "noise.greeting.casual": 5,
+    "food.allergy.seafood": 5,
+    "noise.task.code_python": 5,
+    "tech.lang.cpp": 4,
+    "pet.cat.pixel": 4,
+    "drink.like.matcha": 4,
+    "tech.lang.python": 4,
+    "tech.lang.golang": 4,
+    "tech.db.postgresql": 4,
+    "tech.db.sqlite": 4,
+    "noise.query.reverse_pet": 4
+  },
+  "samples_detail": [
+    {
+      "test_id": 1,
+      "bucket": "noise.inquiry.sci_65",
+      "input": "[TAG_VECTOR]: []\n[USER_INPUT]: \"Bot giải thích giúp tao: Cơ chế bẫy ion của máy tính lượng tử sử dụng trường điện từ Paul để cô lập qubit ra sao?\"",
+      "expected": "NONE",
+      "generated": "NONE",
+      "passed": true,
+      "reason": "Correctly rejected hard negative (NONE)"
+    },
+    {
+      "test_id": 2,
+      "bucket": "dev.tool.gitkraken",
+      "input": "[TAG_VECTOR]: []\n[USER_INPUT]: \"I configured custom keybindings and plugins inside my GitKraken setup.\"",
+      "expected": "[1]\nThe user configured custom keybindings and plugins in GitKraken.\ntool.gitkraken, devops.configuration\nENVIRONMENT",
+      "generated": "[1]\nThe user configured local gitkraken with local keys.\nproject.gitkraken.local\nENVIRONMENT",
+      "passed": true,
+      "reason": "Valid structured memory block"
+    },
+    {
+      "test_id": 3,
+      "bucket": "env.residence.dorm",
+      "input": "[TAG_VECTOR]: []\n[USER_INPUT]: \"I stay in a university campus dormitory room shared with two classmates.\"",
+      "expected": "[1]\nThe user stays in a university campus dormitory room.\nresidence.university_dorm, social.roommates\nENVIRONMENT",
+      "generated": "[1]\nThe user stays in a shared university dormitory room with their classmates.\nresidence.dormitory_room, location.university\nENVIRONMENT",
+      "passed": true,
+      "reason": "Valid structured memory block"
+    },
+    {
+      "test_id": 4,
+      "bucket": "residence.city.đà_lạt",
+      "input": "[TAG_VECTOR]: []\n[USER_INPUT]: \"I spent three years living and studying in the beautiful city of Đà Lạt.\"",
+      "expected": "[1]\nThe user spent three years living and studying in Đà Lạt.\nlocation.city, milestone.residence\nUSERDATA",
+      "generated": "NONE",
+      "passed": false,
+      "reason": "False Negative: Expected blocks, got NONE"
+    },
+    {
+      "test_id": 5,
+      "bucket": "food.dislike.fish_mint",
+      "input": "[TAG_VECTOR]: [0: \"preference.dislike.fish_mint\"]\n[USER_INPUT]: \"Tao không thể nuốt nổi rau diếp cá, ngửi thấy mùi tanh là buồn nôn lập tức.\"",
+      "expected": "[1]\nThe user cannot stand fish mint herb due to its unpleasant fishy smell.\n0\nUSERDATA",
+      "generated": "[1]\nThe user strongly dislikes eating fish mint herb.\n0, preference.likes\nUSERDATA",
+      "passed": true,
+      "reason": "Valid structured memory block"
+    },
+    {
+      "test_id": 6,
+      "bucket": "tech.project.ppa",
+      "input": "[TAG_VECTOR]: [0: \"project.ppa\"]\n[USER_INPUT]: \"Dự án cá nhân trọng tâm hiện nay của tao là trợ lý ảo đồng hành Project PPA.\"",
+      "expected": "[1]\nThe user is building their main personal project named Project PPA assistant.\n0\nUSERDATA",
+      "generated": "[1]\nThe user operates a personal AI assistant for Project PPA.\n0, environment.workspace\nENVIRONMENT",
+      "passed": true,
+      "reason": "Valid structured memory block"
+    },
+    {
+      "test_id": 7,
+      "bucket": "tech.infra.docker",
+      "input": "[TAG_VECTOR]: [0: \"tech.tool.docker\", 1: \"tech.tool.docker_compose\"]\n[USER_INPUT]: \"Cụm service local của tao được quản lý và khởi chạy bằng Docker Compose.\"",
+      "expected": "[1]\nThe user manages local multi-container services with Docker Compose.\n0, 1\nUSERDATA",
+      "generated": "[1]\nThe user manages their local workspace using Docker Compose.\n0, 1\nUSERDATA",
+      "passed": true,
+      "reason": "Valid structured memory block"
+    },
+    {
+      "test_id": 8,
+      "bucket": "residence.city.huế",
+      "input": "[TAG_VECTOR]: []\n[USER_INPUT]: \"Gia đình và quê quán gốc của tao ở thành phố Huế.\"",
+      "expected": "[1]\nThe user family and hometown are located in Huế.\nlocation.hometown, residence.city\nUSERDATA",
+      "generated": "NONE",
+      "passed": false,
+      "reason": "False Negative: Expected blocks, got NONE"
+    },
+    {
+      "test_id": 9,
+      "bucket": "tech.project.datalake",
+      "input": "[TAG_VECTOR]: [0: \"project.datalake\"]\n[USER_INPUT]: \"Dự án DataLake Engine của tao xử lý việc gom và chuẩn hóa log phân tán từ 50 cụm server.\"",
+      "expected": "[1]\nThe user develops DataLake Engine for distributed log aggregation across 50 clusters.\n0\nUSERDATA",
+      "generated": "[1]\nThe user manages data lake operations using Azure Datalake.\n0, environment.azure\nENVIRONMENT",
+      "passed": true,
+      "reason": "Valid structured memory block"
+    },
+    {
+      "test_id": 10,
+      "bucket": "academic.course.discrete_math",
+      "input": "[TAG_VECTOR]: []\n[USER_INPUT]: \"I am reviewing mathematical induction and set proofs for my Discrete Math midterm.\"",
+      "expected": "[1]\nThe user is reviewing induction and proofs for their Discrete Math midterm.\nschedule.exam.discrete_math, schedule.academic\nUSERDATA",
+      "generated": "NONE",
+      "passed": false,
+      "reason": "False Negative: Expected blocks, got NONE"
+    },
+    {
+      "test_id": 11,
+      "bucket": "dev.tool.vscode",
+      "input": "[TAG_VECTOR]: []\n[USER_INPUT]: \"I configured custom keybindings and plugins inside my VS Code setup.\"",
+      "expected": "[1]\nThe user configured custom keybindings and plugins in VS Code.\ntool.vscode, devops.configuration\nENVIRONMENT",
+      "generated": "[1]\nThe user configured local keybindings and plugins in their VS Code environment.\nproject.vscode, tech.lang.vscode\nKNOWLEDGE",
+      "passed": true,
+      "reason": "Valid structured memory block"
+    },
+    {
+      "test_id": 12,
+      "bucket": "noise.musing.aliens",
+      "input": "[TAG_VECTOR]: []\n[USER_INPUT]: \"If extraterrestrial intelligence exists, why haven't we detected any radio transmissions yet?\"",
+      "expected": "NONE",
+      "generated": "NONE",
+      "passed": true,
+      "reason": "Correctly rejected hard negative (NONE)"
+    },
+    {
+      "test_id": 13,
+      "bucket": "food.dislike.sweet_corn",
+      "input": "[TAG_VECTOR]: []\n[USER_INPUT]: \"I cannot tolerate the taste or aroma of sweet corn in cooked meals.\"",
+      "expected": "[1]\nThe user dislikes the taste and aroma of sweet corn in cooked meals.\npreference.dislike.sweet_corn, preference.dislike\nUSERDATA",
+      "generated": "NONE",
+      "passed": false,
+      "reason": "False Negative: Expected blocks, got NONE"
+    },
+    {
+      "test_id": 14,
+      "bucket": "drink.dislike.alcohol",
+      "input": "[TAG_VECTOR]: []\n[USER_INPUT]: \"I maintain a completely alcohol-free lifestyle due to personal preference and health.\"",
+      "expected": "[1]\nThe user maintains an alcohol-free lifestyle for health reasons.\npreference.dislike.alcohol, habit.lifestyle\nUSERDATA",
+      "generated": "[1]\nThe user maintains a habit of avoiding alcohol in their daily routine.\nhabit.habit.routine.alcohol_free, environment.likes.dislike_alcohol\nENVIRONMENT",
+      "passed": true,
+      "reason": "Valid structured memory block"
+    },
+    {
+      "test_id": 15,
+      "bucket": "hobby.instrument.cajon",
+      "input": "[TAG_VECTOR]: []\n[USER_INPUT]: \"I practice playing the trống cajon to develop musical expression.\"",
+      "expected": "[1]\nThe user practices playing the trống cajon for musical development.\nhobby.cajon, hobby.music\nUSERDATA",
+      "generated": "[1]\nThe user practices playing the accordion as a hobby.\nhardware.music.acoustic, environment.workspace\nENVIRONMENT",
+      "passed": true,
+      "reason": "Valid structured memory block"
+    },
+    {
+      "test_id": 16,
+      "bucket": "residence.city.đà_nẵng",
+      "input": "[TAG_VECTOR]: []\n[USER_INPUT]: \"I spent three years living and studying in the beautiful city of Đà Nẵng.\"",
+      "expected": "[1]\nThe user spent three years living and studying in Đà Nẵng.\nlocation.city, milestone.residence\nUSERDATA",
+      "generated": "NONE",
+      "passed": false,
+      "reason": "False Negative: Expected blocks, got NONE"
+    },
+    {
+      "test_id": 17,
+      "bucket": "noise.inquiry.sci_16",
+      "input": "[TAG_VECTOR]: []\n[USER_INPUT]: \"Bot giải thích giúp tao: Cơ chế phát sáng huỳnh quang và lân quang khác nhau ở thời gian sống trạng thái kích thích?\"",
+      "expected": "NONE",
+      "generated": "NONE",
+      "passed": true,
+      "reason": "Correctly rejected hard negative (NONE)"
+    },
+    {
+      "test_id": 18,
+      "bucket": "tech.infra.docker",
+      "input": "[TAG_VECTOR]: [0: \"tech.tool.docker\"]\n[USER_INPUT]: \"Tao luôn đóng gói tất cả ứng dụng vào container Docker trước khi deploy lên máy chủ.\"",
+      "expected": "[1]\nThe user always containerizes applications with Docker before server deployment.\n0\nUSERDATA",
+      "generated": "[1]\nThe user monitors their environment using Docker containers.\n0, tech.environment\nENVIRONMENT",
+      "passed": true,
+      "reason": "Valid structured memory block"
+    },
+    {
+      "test_id": 19,
+      "bucket": "noise.inquiry.sci_35",
+      "input": "[TAG_VECTOR]: []\n[USER_INPUT]: \"Bot giải thích giúp tao: Tại sao âm thanh truyền trong kim loại sắt thép lại nhanh hơn nhiều so với trong không khí?\"",
+      "expected": "NONE",
+      "generated": "NONE",
+      "passed": true,
+      "reason": "Correctly rejected hard negative (NONE)"
+    },
+    {
+      "test_id": 20,
+      "bucket": "tech.db.postgresql",
+      "input": "[TAG_VECTOR]: []\n[USER_INPUT]: \"I configure PostgreSQL connection pooling with PgBouncer for high concurrency.\"",
+      "expected": "[1]\nThe user configures PostgreSQL connection pooling using PgBouncer.\ntech.db.postgresql, tech.tool.pgbouncer\nUSERDATA",
+      "generated": "[1]\nThe user configures PostgreSQL connection pooling using PgBouncer.\npostgres.pooling, environment.db\nENVIRONMENT",
+      "passed": true,
+      "reason": "Valid structured memory block"
+    },
+    {
+      "test_id": 21,
+      "bucket": "noise.query.reverse_music",
+      "input": "[TAG_VECTOR]: []\n[USER_INPUT]: \"Do you remember which musical instrument I mentioned I am currently learning to play?\"",
+      "expected": "NONE",
+      "generated": "NONE",
+      "passed": true,
+      "reason": "Correctly rejected hard negative (NONE)"
+    },
+    {
+      "test_id": 22,
+      "bucket": "lifestyle.routine.morning_run",
+      "input": "[TAG_VECTOR]: [0: \"activity.running\"]\n[USER_INPUT]: \"Tao vừa sắm đôi giày chạy bộ đệm êm để chuẩn bị cho giải chạy marathon 10km.\"",
+      "expected": "[1]\nThe user purchased cushioned running shoes in preparation for a 10km marathon.\n0, gear.running_shoes\nUSERDATA",
+      "generated": "[1]\nThe user prepared for their upcoming 10km run.\n0, schedule.academic\nUSERDATA",
+      "passed": true,
+      "reason": "Valid structured memory block"
+    },
+    {
+      "test_id": 23,
+      "bucket": "noise.misc.trivia_45",
+      "input": "[TAG_VECTOR]: []\n[USER_INPUT]: \"Bot cho tao hỏi một chút: sáng nay cà phê bị đắng quá uống không vào ngụm nào?\"",
+      "expected": "NONE",
+      "generated": "NONE",
+      "passed": true,
+      "reason": "Correctly rejected hard negative (NONE)"
+    },
+    {
+      "test_id": 24,
+      "bucket": "tech.lang.kotlin",
+      "input": "[TAG_VECTOR]: [0: \"tech.lang.kotlin\"]\n[USER_INPUT]: \"Toàn bộ ứng dụng Android của tao đang được refactor bằng ngôn ngữ Kotlin.\"",
+      "expected": "[1]\nThe user is refactoring their Android mobile app using Kotlin.\n0, tech.platform.android\nUSERDATA",
+      "generated": "[1]\nThe user is refactoring the backend of their Android app using Kotlin.\n0, tech.lang.kotlin\nUSERDATA",
+      "passed": true,
+      "reason": "Valid structured memory block"
+    },
+    {
+      "test_id": 25,
+      "bucket": "noise.task.git_rebase",
+      "input": "[TAG_VECTOR]: []\n[USER_INPUT]: \"How do I resolve a merge conflict during a git rebase onto origin/main branch?\"",
+      "expected": "NONE",
+      "generated": "NONE",
+      "passed": true,
+      "reason": "Correctly rejected hard negative (NONE)"
+    },
+    {
+      "test_id": 26,
+      "bucket": "noise.query.reverse_food",
+      "input": "[TAG_VECTOR]: []\n[USER_INPUT]: \"Peux-tu me rappeler quelle est ma boisson préférée pour le petit-déjeuner ?\"",
+      "expected": "NONE",
+      "generated": "NONE",
+      "passed": true,
+      "reason": "Correctly rejected hard negative (NONE)"
+    },
+    {
+      "test_id": 27,
+      "bucket": "food.like.bun_bo_hue",
+      "input": "[TAG_VECTOR]: []\n[USER_INPUT]: \"Bun Bo Hue is my absolute favorite Vietnamese noodle soup with rich broth.\"",
+      "expected": "[1]\nThe user considers Bun Bo Hue their favorite Vietnamese noodle soup.\npreference.food.bun_bo_hue, preference.likes\nUSERDATA",
+      "generated": "NONE",
+      "passed": false,
+      "reason": "False Negative: Expected blocks, got NONE"
+    },
+    {
+      "test_id": 28,
+      "bucket": "noise.inquiry.sci_63",
+      "input": "[TAG_VECTOR]: []\n[USER_INPUT]: \"Bot giải thích giúp tao: Giải thích hiện tượng giao thoa sóng ánh sáng qua hai khe hẹp Young chứng minh tính chất sóng.\"",
+      "expected": "NONE",
+      "generated": "[1]\nThe user notes that laser light travels through a narrow slit.\nknob.spectrum.lasers, tech.discovery.laser\nKNOWLEDGE",
+      "passed": false,
+      "reason": "False Positive: Expected NONE, got: '[1]\nThe user notes that laser light travels through a narrow'"
+    },
+    {
+      "test_id": 29,
+      "bucket": "noise.query.reverse_hobby",
+      "input": "[TAG_VECTOR]: []\n[USER_INPUT]: \"Do you recall what photographic camera format I told you I carry during travels?\"",
+      "expected": "NONE",
+      "generated": "NONE",
+      "passed": true,
+      "reason": "Correctly rejected hard negative (NONE)"
+    },
+    {
+      "test_id": 30,
+      "bucket": "tech.network.websocket",
+      "input": "[TAG_VECTOR]: [0: \"tech.protocol.websocket\"]\n[USER_INPUT]: \"Tao sử dụng kết nối WebSocket song công toàn phần để truyền âm thanh thời gian thực.\"",
+      "expected": "[1]\nThe user uses full-duplex WebSocket connections for real-time audio streaming.\n0, feature.audio_stream\nUSERDATA",
+      "generated": "[1]\nThe user operates a live music streaming platform using WebSocket.\n0, tech.lang.python\nUSERDATA",
+      "passed": true,
+      "reason": "Valid structured memory block"
+    },
+    {
+      "test_id": 31,
+      "bucket": "noise.inquiry.sci_9",
+      "input": "[TAG_VECTOR]: []\n[USER_INPUT]: \"Bot giải thích giúp tao: Nguyên tố hóa học nào có nhiệt độ nóng chảy cao nhất trong bảng tuần hoàn?\"",
+      "expected": "NONE",
+      "generated": "NONE",
+      "passed": true,
+      "reason": "Correctly rejected hard negative (NONE)"
+    },
+    {
+      "test_id": 32,
+      "bucket": "hardware.gpu.rtx4090",
+      "input": "[TAG_VECTOR]: [0: \"hardware.gpu.rtx4090\"]\n[USER_INPUT]: \"Nguồn máy tính 1200W chuẩn ATX 3.0 của tao được thiết kế riêng cho card RTX 4090.\"",
+      "expected": "[1]\nThe user uses a 1200W ATX 3.0 power supply unit tailored for the RTX 4090.\n0, hardware.psu.1200w\nENVIRONMENT",
+      "generated": "[1]\nThe user equipped their workstation with an 1200W ATX 3.0 GPU powered by an RTX 4090.\n0, environment.workstation\nENVIRONMENT",
+      "passed": true,
+      "reason": "Valid structured memory block"
+    },
+    {
+      "test_id": 33,
+      "bucket": "pet.reptile.gecko",
+      "input": "[TAG_VECTOR]: []\n[USER_INPUT]: \"My pet leopard gecko requires calcium dusted insects and warm ambient terrarium heating.\"",
+      "expected": "[1]\nThe user pet leopard gecko requires dusted insects and terrarium heating.\npet.reptile.gecko, pet.care\nUSERDATA",
+      "generated": "[1]\nThe user cares for their leopard gecko and monitors its routine.\npet.gecko.leopard, environment.routine\nENVIRONMENT",
+      "passed": true,
+      "reason": "Valid structured memory block"
+    },
+    {
+      "test_id": 34,
+      "bucket": "env.residence.dalat",
+      "input": "[TAG_VECTOR]: [0: \"location.dalat\"]\n[USER_INPUT]: \"Tao đang thuê một ngôi nhà gỗ nhỏ trên triền đồi thông yên bình ở thành phố Đà Lạt.\"",
+      "expected": "[1]\nThe user rents a wooden house on a peaceful pine hill in Da Lat city.\n0, residence.house\nENVIRONMENT",
+      "generated": "[1]\nThe user is residing in a mountain cabin near Da Lat.\n0, location.da_lat\nENVIRONMENT",
+      "passed": true,
+      "reason": "Valid structured memory block"
+    },
+    {
+      "test_id": 35,
+      "bucket": "academic.exam.calculus",
+      "input": "[TAG_VECTOR]: [0: \"schedule.exam.calculus\"]\n[USER_INPUT]: \"Đề thi Giải tích 2 kỳ trước tập trung rất nhiều vào tích phân đường và tích phân mặt.\"",
+      "expected": "[1]\nThe user notes that the previous Calculus 2 exam emphasized line and surface integrals.\n0, academic.topic\nKNOWLEDGE",
+      "generated": "[1]\nThe user has an upcoming examination in Calculus 2.\n0, schedule.academic\nUSERDATA",
+      "passed": true,
+      "reason": "Valid structured memory block"
+    },
+    {
+      "test_id": 36,
+      "bucket": "drink.like.espresso",
+      "input": "[TAG_VECTOR]: []\n[USER_INPUT]: \"A double espresso brewed from freshly ground Ethiopian beans is my morning ritual.\"",
+      "expected": "[1]\nThe user brews double espresso from Ethiopian beans as a morning ritual.\npreference.coffee.espresso, habit.morning\nUSERDATA",
+      "generated": "[1]\nThe user habitually drinks a double espresso made with Ethiopian coffee beans every morning.\nhabit.routine.morning, lifestyle.likes\nENVIRONMENT",
+      "passed": true,
+      "reason": "Valid structured memory block"
+    },
+    {
+      "test_id": 37,
+      "bucket": "hobby.instrument.harmonica",
+      "input": "[TAG_VECTOR]: []\n[USER_INPUT]: \"I practice playing the kèn harmonica to develop musical expression.\"",
+      "expected": "[1]\nThe user practices playing the kèn harmonica for musical development.\nhobby.harmonica, hobby.music\nUSERDATA",
+      "generated": "[1]\nThe user practices playing the kinh harmonica.\nhardware.harmonica, environment.likes\nENVIRONMENT",
+      "passed": true,
+      "reason": "Valid structured memory block"
+    },
+    {
+      "test_id": 38,
+      "bucket": "pet.fish.betta",
+      "input": "[TAG_VECTOR]: [0: \"pet.fish.betta\"]\n[USER_INPUT]: \"Trên bàn làm việc của tao có đặt một bể thủy sinh nhỏ nuôi một chú cá chọi Betta xanh biếc.\"",
+      "expected": "[1]\nThe user workspace desk features an aquascape tank with a blue Betta fish.\n0, environment.workspace\nUSERDATA",
+      "generated": "[1]\nThe user operates a small aquarium with a green betta fish.\n0, environment.workspace\nENVIRONMENT",
+      "passed": true,
+      "reason": "Valid structured memory block"
+    },
+    {
+      "test_id": 39,
+      "bucket": "noise.task.code_python",
+      "input": "[TAG_VECTOR]: []\n[USER_INPUT]: \"Can you write a Python function to compute the Fibonacci sequence using memoization?\"",
+      "expected": "NONE",
+      "generated": "NONE",
+      "passed": true,
+      "reason": "Correctly rejected hard negative (NONE)"
+    },
+    {
+      "test_id": 40,
+      "bucket": "noise.philosophical.musing",
+      "input": "[TAG_VECTOR]: []\n[USER_INPUT]: \"Do you think artificial consciousness could ever truly experience genuine empathy?\"",
+      "expected": "NONE",
+      "generated": "NONE",
+      "passed": true,
+      "reason": "Correctly rejected hard negative (NONE)"
+    },
+    {
+      "test_id": 41,
+      "bucket": "food.dislike.celery",
+      "input": "[TAG_VECTOR]: [0: \"preference.dislike.celery\"]\n[USER_INPUT]: \"Cần tây xào thịt bò tao chỉ ăn thịt chứ gạt hết phần cần tây ra ngoài đĩa.\"",
+      "expected": "[1]\nThe user avoids eating celery and leaves it aside when eating beef stir-fry.\n0\nUSERDATA",
+      "generated": "NONE",
+      "passed": false,
+      "reason": "False Negative: Expected blocks, got NONE"
+    },
+    {
+      "test_id": 42,
+      "bucket": "noise.task.code_sql",
+      "input": "[TAG_VECTOR]: []\n[USER_INPUT]: \"Write an SQL query to find employees with salaries higher than department average.\"",
+      "expected": "NONE",
+      "generated": "NONE",
+      "passed": true,
+      "reason": "Correctly rejected hard negative (NONE)"
+    },
+    {
+      "test_id": 43,
+      "bucket": "noise.query.reverse_food",
+      "input": "[TAG_VECTOR]: []\n[USER_INPUT]: \"Do you recall which vegetables or herbs I told you I dislike in my noodles?\"",
+      "expected": "NONE",
+      "generated": "NONE",
+      "passed": true,
+      "reason": "Correctly rejected hard negative (NONE)"
+    },
+    {
+      "test_id": 44,
+      "bucket": "noise.weather.complaint",
+      "input": "[TAG_VECTOR]: []\n[USER_INPUT]: \"Il fait tellement mauvais aujourd'hui avec cette pluie constante à Paris.\"",
+      "expected": "NONE",
+      "generated": "NONE",
+      "passed": true,
+      "reason": "Correctly rejected hard negative (NONE)"
+    },
+    {
+      "test_id": 45,
+      "bucket": "tech.security.oauth",
+      "input": "[TAG_VECTOR]: []\n[USER_INPUT]: \"I sign and verify API access tokens using JSON Web Tokens JWT with RS256.\"",
+      "expected": "[1]\nThe user signs and validates API access tokens using JWT RS256.\ntech.security.jwt, tech.crypto.rs256\nUSERDATA",
+      "generated": "[1]\nThe user signs and verifies API access tokens using JWT with RS256.\ntoken.verify.jwt, tech.lang.js\nKNOWLEDGE",
+      "passed": true,
+      "reason": "Valid structured memory block"
+    },
+    {
+      "test_id": 46,
+      "bucket": "noise.misc.trivia_34",
+      "input": "[TAG_VECTOR]: []\n[USER_INPUT]: \"Bot cho tao hỏi một chút: do you remember which laptop brand I said I prefer?\"",
+      "expected": "NONE",
+      "generated": "NONE",
+      "passed": true,
+      "reason": "Correctly rejected hard negative (NONE)"
+    },
+    {
+      "test_id": 47,
+      "bucket": "hardware.desk.standing",
+      "input": "[TAG_VECTOR]: [0: \"hardware.desk.standing_electric\"]\n[USER_INPUT]: \"Bàn làm việc của tao là loại bàn nâng hạ độ cao bằng hai motor điện để luân phiên đứng làm việc.\"",
+      "expected": "[1]\nThe user workspace features a dual-motor motorized standing desk for posture alternation.\n0, environment.workspace\nENVIRONMENT",
+      "generated": "[1]\nThe user operates a desk workstation with dual high-altitude stationery units.\n0, environment.workspace\nENVIRONMENT",
+      "passed": true,
+      "reason": "Valid structured memory block"
+    },
+    {
+      "test_id": 48,
+      "bucket": "noise.misc.trivia_44",
+      "input": "[TAG_VECTOR]: []\n[USER_INPUT]: \"Bot cho tao hỏi một chút: thời tiết Hà Nội mấy hôm nay nồm ẩm ướt át khó chịu?\"",
+      "expected": "NONE",
+      "generated": "NONE",
+      "passed": true,
+      "reason": "Correctly rejected hard negative (NONE)"
+    },
+    {
+      "test_id": 49,
+      "bucket": "noise.inquiry.sci_33",
+      "input": "[TAG_VECTOR]: []\n[USER_INPUT]: \"Bot giải thích giúp tao: Hiện tượng nhật thực toàn phần chỉ xảy ra khi Mặt Trăng nằm ở vị trí nút quỹ đạo nào?\"",
+      "expected": "NONE",
+      "generated": "NONE",
+      "passed": true,
+      "reason": "Correctly rejected hard negative (NONE)"
+    },
+    {
+      "test_id": 50,
+      "bucket": "hobby.instrument.piano",
+      "input": "[TAG_VECTOR]: [0: \"hobby.piano\"]\n[USER_INPUT]: \"Buổi tối rảnh rỗi tao thường tập chơi đàn piano điện để thư giãn đầu óc.\"",
+      "expected": "[1]\nThe user plays đàn piano điện in the evening for mental relaxation.\n0, habit.evening\nUSERDATA",
+      "generated": "[1]\nThe user maintains a habit of playing electronic keyboard music during quiet moments.\n0, lifestyle.habit\nUSERDATA",
+      "passed": true,
+      "reason": "Valid structured memory block"
+    }
+  ]
+}
