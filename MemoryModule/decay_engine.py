@@ -94,12 +94,11 @@ class DecayEngine:
             decayed += 1
 
             if new_imp <= 0.05:
-                # 1. Xóa file vật lý qua storage
-                storage.delete_node(nid)
-                # 2. Rút ID khỏi Inverted Index qua indexer
-                indexer.unregister_node(nid)
-                purged += 1
-                logger.info("Purged expired memory node [%s]", nid)
+                # 1. Xóa file vật lý qua storage (tự động kích hoạt on_delete_callback để rút khỏi Inverted Index)
+                deleted = storage.delete_node(nid)
+                if deleted:
+                    purged += 1
+                    logger.info("Purged expired memory node [%s]", nid)
             else:
                 node["importance"] = round(new_imp, 3)
                 storage.update_node(node)

@@ -46,7 +46,12 @@ data/clock_state.json
 data/active_context.json
 data/feature_index.json
 data/features.json
+data/self_feature_index.json
+data/self_features.json
+data/aliases.json
+data/self_aliases.json
 data/recent_focused.json
+data/test_*.json
 Memory/*/*.json
 Memory/self/journal/*.json
 !Memory/**/.gitkeep

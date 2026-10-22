@@ -99,16 +99,23 @@ class GraphOptimizer:
             existing_links = set(src_node.get("links", []))
             node_modified = False
 
-            for dst_idx, dist in distances.items():
-                if dst_idx != src_idx and dist <= self.threshold:
-                    dst_id = idx_to_id[dst_idx]
-                    if dst_id not in existing_links:
-                        existing_links.add(dst_id)
-                        shortcuts_created += 1
-                        node_modified = True
+            # Ràng buộc Kiến trúc: Node đã bị Block (is_block=True) hoặc đã đủ 10 link không tạo thêm link mới
+            if not src_node.get("is_block", False) and len(existing_links) < 10:
+                for dst_idx, dist in distances.items():
+                    if dst_idx != src_idx and dist <= self.threshold:
+                        dst_id = idx_to_id[dst_idx]
+                        if dst_id not in existing_links:
+                            existing_links.add(dst_id)
+                            shortcuts_created += 1
+                            node_modified = True
+                            if len(existing_links) >= 10:
+                                src_node["is_block"] = True
+                                break
 
             if node_modified:
-                src_node["links"] = sorted(list(existing_links))
+                src_node["links"] = sorted(list(existing_links))[:10]
+                if len(src_node["links"]) >= 10:
+                    src_node["is_block"] = True
                 storage.update_node(src_node)
 
         logger.info(

@@ -323,8 +323,8 @@ class Gatekeeper:
             "sợ", "khoái", "mê", "làm ở", "học ở", "sống ở", "nhà ở", "bạn tao", "bạn tôi",
             "crush", "người yêu", "bố tao", "mẹ tao", "gia đình", "thi", "deadline", "bị bệnh", "bị ốm",
             "remember", "like", "likes", "love", "loves", "prefer", "favorite", "favourite",
-            "my name", "i am", "i'm", "live in", "work at", "study at", "job", "project",
-            "deadline", "exam", "friend", "girlfriend", "boyfriend", "sick", "afraid",
+            "my name", "i am", "i'm", "live in", "work at", "study at", "job", "career", "ambition", "engineer", "project",
+            "deadline", "exam", "friend", "girlfriend", "boyfriend", "sick", "afraid", "journal", "persona", "nhật ký", "tự vấn", "reflection",
             "猫", "chat", "katze", "gato", "고양이", "кот", "pixel", "kitten", "matcha", "latte",
             "roommate", "alex", "ppa"
         ]
@@ -491,8 +491,10 @@ class Gatekeeper:
 
         # 2. Nếu model phán quyết rõ ràng là NONE (empty list)
         if blocks is not None and len(blocks) == 0:
-            logger.info("Front-Door Gatekeeper rejected input as NONE: %s", text[:60])
-            return None
+            if not self.has_memorable_intent(text):
+                logger.info("Front-Door Gatekeeper rejected input as NONE: %s", text[:60])
+                return None
+            logger.info("SLM returned NONE but explicit memorable intent detected. Falling through to fallback: %s", text[:60])
 
         # 3. Nếu SLM trả về các blocks ký ức cần lưu
         if blocks:

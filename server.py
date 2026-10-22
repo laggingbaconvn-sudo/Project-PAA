@@ -231,19 +231,31 @@ def new_session_id():
 
 
 def save_chat_session():
-    """Lưu phiên hiện tại sau mỗi lượt (private thì bỏ qua — đúng tính năng)."""
+    """Lưu phiên hiện tại sau mỗi lượt (private thì bỏ qua — đúng tính năng, atomic write tránh corrupt)."""
     if STATE.get("private"):
         return
     os.makedirs(CHATS_DIR, exist_ok=True)
     if not STATE.get("session_id"):
         STATE["session_id"] = new_session_id()
-    card = {"id": STATE["session_id"],
+    sid = STATE["session_id"]
+    card = {"id": sid,
             "name": STATE.get("chat_name"),
-            "turns": STATE["turn"],
-            "history": STATE["history"],
+            "turns": STATE.get("turn", 0),
+            "history": list(STATE.get("history", [])),
             "updated_at": datetime.now().isoformat(timespec="seconds")}
-    with open(_chat_path(STATE["session_id"]), "w", encoding="utf-8") as f:
-        json.dump(card, f, ensure_ascii=False, indent=1)
+    target_path = _chat_path(sid)
+    tmp_path = f"{target_path}.tmp.{os.getpid()}_{threading.get_ident()}"
+    try:
+        with open(tmp_path, "w", encoding="utf-8") as f:
+            json.dump(card, f, ensure_ascii=False, indent=1)
+        os.replace(tmp_path, target_path)
+    except Exception as e:
+        if os.path.exists(tmp_path):
+            try:
+                os.remove(tmp_path)
+            except OSError:
+                pass
+        raise e
 
 
 def list_chat_sessions():
@@ -285,24 +297,31 @@ def start_new_session():
 
 
 def maybe_autoname():
-    """AI tự đặt tên mục (chạy nền 1 lần khi đủ 2 lượt, private bỏ qua)."""
-    if STATE.get("chat_name") or STATE["turn"] < 2 or STATE.get("private"):
+    """AI tự đặt tên mục (chạy nền 1 lần khi đủ 2 lượt, private bỏ qua, lấy LOCK tránh xung đột slot)."""
+    if STATE.get("chat_name") or STATE.get("turn", 0) < 2 or STATE.get("private"):
         return
+    sid = STATE.get("session_id")
+    history_snapshot = list(STATE.get("history", []))[-6:]
     def _job():
         try:
-            tail = json.dumps(STATE["history"][-6:], ensure_ascii=False)[:1500]
-            name = ENGINE.chat([
-                {"role": "system", "content": (
-                    "Name this conversation in 3-6 words, in the same language "
-                    "the user used. Reply with ONLY the name — no quotes, no "
-                    "punctuation at the end, no explanations.")},
-                {"role": "user", "content": tail},
-            ], temperature=0.4, max_tokens=40, frequency_penalty=0.0,
-               response_format=None)
-            name = name.strip("\"'\n\r").strip()[:48]
-            if name:
-                STATE["chat_name"] = name
-                save_chat_session()
+            tail = json.dumps(history_snapshot, ensure_ascii=False)[:1500]
+            with LOCK:
+                if STATE.get("session_id") != sid or STATE.get("chat_name"):
+                    return
+                if ENGINE is None:
+                    return
+                name = ENGINE.chat([
+                    {"role": "system", "content": (
+                        "Name this conversation in 3-6 words, in the same language "
+                        "the user used. Reply with ONLY the name — no quotes, no "
+                        "punctuation at the end, no explanations.")},
+                    {"role": "user", "content": tail},
+                ], temperature=0.4, max_tokens=40, frequency_penalty=0.0,
+                   response_format=None)
+                name = name.strip("\"'\n\r").strip()[:48]
+                if name and STATE.get("session_id") == sid:
+                    STATE["chat_name"] = name
+                    save_chat_session()
         except Exception as e:
             logging.getLogger("server").warning("autoname failed: %s", e)
     threading.Thread(target=_job, daemon=True).start()

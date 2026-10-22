@@ -53,21 +53,23 @@ def _concept_tokens(concept: str) -> Set[str]:
 
 
 class FeatureIndexRegistry:
-    def __init__(self, features_path: str = FEATURES_FILE, index_path: str = FEATURE_INDEX_FILE):
+    def __init__(self, features_path: str = FEATURES_FILE, index_path: str = FEATURE_INDEX_FILE, aliases_path: Optional[str] = None):
         self.features_path = features_path
         self.index_path = index_path
+        self.aliases_path = aliases_path or features_path.replace("features.json", "aliases.json")
         self._lock = threading.Lock()
         os.makedirs(os.path.dirname(self.features_path), exist_ok=True)
 
         # In-memory caches for O(1) performance
         self.vocab: List[str] = []                     # idx -> concept name
         self.concept_to_idx: Dict[str, int] = {}       # concept name -> idx
+        self.aliases: Dict[str, int] = {}              # alias concept -> canonical idx
         self.inverted_index: Dict[int, List[str]] = {} # idx -> [node_ids]
 
         self._load()
 
     def _load(self) -> None:
-        """Nạp từ điển và inverted index từ đĩa vào RAM."""
+        """Nạp từ điển, alias map và inverted index từ đĩa vào RAM."""
         # 1. Load 1D Vocabulary
         if os.path.isfile(self.features_path):
             try:
@@ -79,7 +81,18 @@ class FeatureIndexRegistry:
         else:
             self.vocab, self.concept_to_idx = [], {}
 
-        # 2. Load Inverted Index
+        # 2. Load Persistent Aliases (O(1) fuzzy resolution across reboots)
+        if os.path.isfile(self.aliases_path):
+            try:
+                with open(self.aliases_path, "r", encoding="utf-8") as f:
+                    self.aliases = json.load(f)
+                    self.concept_to_idx.update(self.aliases)
+            except Exception:
+                self.aliases = {}
+        else:
+            self.aliases = {}
+
+        # 3. Load Inverted Index
         if os.path.isfile(self.index_path):
             try:
                 with open(self.index_path, "r", encoding="utf-8") as f:
@@ -99,9 +112,11 @@ class FeatureIndexRegistry:
         os.replace(tmp_path, filepath)
 
     def _save(self) -> None:
-        """Ghi từ điển và inverted index ra đĩa (Atomic)."""
+        """Ghi từ điển, alias map và inverted index ra đĩa (Atomic)."""
         self._atomic_write_json(self.features_path, self.vocab)
         self._atomic_write_json(self.index_path, {str(k): v for k, v in self.inverted_index.items()})
+        if self.aliases:
+            self._atomic_write_json(self.aliases_path, self.aliases)
 
     def find_similar_concept(self, candidate_name: str) -> Optional[int]:
         """
@@ -177,9 +192,11 @@ class FeatureIndexRegistry:
                 # 2. Duyệt qua mảng đặc trưng tìm đặc trưng tương đồng
                 similar_idx = self.find_similar_concept(norm)
                 if similar_idx is not None:
-                    # Tái sử dụng index và lưu alias vào cache
+                    # Tái sử dụng index và lưu alias vào cache & persistent map
                     self.concept_to_idx[norm] = similar_idx
+                    self.aliases[norm] = similar_idx
                     indices.append(similar_idx)
+                    dirty = True
                     continue
 
                 # 3. Chưa có đặc trưng nào tương đồng -> Thêm mới vào cuối mảng
