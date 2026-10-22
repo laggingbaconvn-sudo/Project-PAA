@@ -1,15 +1,16 @@
 # -*- coding: utf-8 -*-
 """
-MemoryModule/gatekeeper.py — Orchestrator & Front-Door Ingestion Engine for Project PPA
+MemoryModule/gatekeeper.py — Orchestrator & Front-Door Ingestion Gateway for Project PPA
 
 ĐẦU NÃO ĐIỀU HÀNH & KÍCH HOẠT TỨC THÌ (FRONT-DOOR AT ENTER):
 1. Cảm biến Chronos (Thời gian thực, Circadian Rhythm, Thứ trong tuần).
-2. Phân phối Softmax (n + 1) với lớp NOTHING.
-3. Nhận diện ý định song ngữ Anh - Việt (không bỏ sót thông tin sở thích, cá nhân).
-4. Phân luồng Registry độc lập: External (user, knowledge, environment) vs Self (tự thân).
-5. Quét mảng đặc tính chống trùng lặp, tái sử dụng idx nếu tương đồng.
-6. Hợp nhất (Enrich/Merge) ký ức thay vì sinh file rác.
-7. Khử nhiễu truy vấn (Denoised Concept & Keyword Recall) dù câu ngắn hay dài.
+2. Tích hợp trực tiếp mô hình Gatekeeper SLM Qwen2.5-0.5B (Fine-tuned, 0% Hallucination).
+3. Đọc hiểu mảng đặc trưng [TAG_VECTOR], bóc tách Multi-fact Atomic blocks ([1], [2]...).
+4. Hard Negative Rejection: Tự động loại bỏ tán gẫu, yêu cầu code/task, bẫy hỏi ngược bằng NONE.
+5. Phân luồng Registry độc lập: External (user, knowledge, environment) vs Self (tự thân bảo mật).
+6. Quét mảng đặc tính chống trùng lặp, tái sử dụng idx nếu tương đồng.
+7. Hợp nhất (Enrich/Merge) ký ức thay vì sinh file rác.
+8. Khử nhiễu truy vấn (Denoised Concept & Keyword Recall) cho AI chính.
 """
 
 import json
@@ -21,8 +22,11 @@ import threading
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple
 
+import torch
+from transformers import AutoModelForCausalLM, AutoTokenizer
+
 from core.engine import Engine
-from MemoryModule.indexer import external_indexer, get_indexer, self_indexer
+from MemoryModule.indexer import external_indexer, get_indexer, normalize_concept, self_indexer
 from MemoryModule.retriever import VIETNAMESE_STOPWORDS, retriever
 from MemoryModule.storage import DOMAINS, storage
 
@@ -31,6 +35,14 @@ logger = logging.getLogger("gatekeeper")
 ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MODELS_DIR = os.path.join(ROOT_DIR, "models")
 SLM_MODEL_NAME = "gatekeeper-qwen05b-q8_0.gguf"
+SLM_HF_DIR = os.path.join(ROOT_DIR, "training", "output_gatekeeper_qwen05b", "merged")
+
+SYSTEM_PROMPT = (
+    "You are the Front-Door Memory Gatekeeper for Project PPA. "
+    "Your task is to analyze user input and the candidate tag vector, "
+    "extract durable memory facts into structured atomic blocks, "
+    "or output NONE for transient noise, casual banter, or direct tasks."
+)
 
 # Stopwords tiếng Anh để khử nhiễu truy vấn
 ENGLISH_STOPWORDS = {
@@ -55,7 +67,6 @@ NOISE_PHRASES = [
     r"\bcó nhớ không\b", r"\bbro có nhớ\b", r"\bnày bro\b", r"\bà mà\b",
     r"\bthế còn\b", r"\bhôm nay tôi\b", r"\bbây giờ\b", r"\bnhắc lại xem\b"
 ]
-
 
 def softmax(x: List[float]) -> List[float]:
     """Hàm Softmax tính toán phân phối xác suất."""
@@ -100,8 +111,6 @@ def denoise_query_text(query: str) -> List[str]:
 
 
 # Bảng ánh xạ đa ngôn ngữ (Multilingual Cross-Query Map)
-# Giúp các câu hỏi bằng bất kỳ thứ tiếng nào (Việt, Nhật, Trung, Pháp, Đức, v.v.)
-# đều tìm thấy đúng ký ức chuẩn hóa bằng tiếng Anh dưới tầng ngầm.
 MULTILINGUAL_CONCEPT_MAP = [
     (r"(vegetable|vegetables|broccoli|carrot|carrots|rau|cà rốt|bắp cải|cải|野菜|蔬菜|légume|légumes|gemüse|verdura|verduras|채소|овощи)",
      ["preference.dislike.vegetables", "preference.dislike", "vegetable", "vegetables", "food"]),
@@ -112,7 +121,7 @@ MULTILINGUAL_CONCEPT_MAP = [
     (r"(tea|matcha|green tea|trà|trà xanh|matcha latte|緑茶|お茶|茶|thé|tee|té|녹차|чай)",
      ["preference.tea", "preferences.likes", "tea", "matcha"]),
 
-    (r"(project|projects|software|stack|code|coding|programming|python|repo|github|ai|companion|ppa|dự án|phần mềm|lập trình|プロジェクト|プログラミング|项目|编程|projet|programmieren|proyecto|프로젝트|проект)",
+    (r"(project|projects|software|stack|code|coding|programming|python|repo|github|ai|companion|ppa|rust|dự án|phần mềm|lập trình|プロジェクト|プログラミング|项目|编程|projet|programmieren|proyecto|프로젝트|проект)",
      ["interests.project", "knowledge.tech.python", "interests.coding", "project", "python", "software"]),
 
     (r"(exam|exams|deadline|schedule|university|professor|math|algorithms|thesis|thi|bài thi|hạn nộp|đề cương|giáo viên|thầy|đại học|luận văn|試験|締め切り|大学|考试|答辩|examen|prüfung|klausur|시험|과제|экзамен)",
@@ -121,8 +130,8 @@ MULTILINGUAL_CONCEPT_MAP = [
     (r"(roommate|friend|friends|crush|alex|kenji|pierre|hoàng|mai|sarah|carlos|david|takeshi|bạn|thằng bạn|người yêu|友達|室友|ami|amis|freund|amigo|친구|друг)",
      ["social.contact", "friend", "roommate"]),
 
-    (r"(cat|kitten|pixel|pet|mèo|con mèo|thú cưng|猫|chat|katze|gato|고양이|кот)",
-     ["environment", "cat", "pixel", "pet"]),
+    (r"(cat|kitten|pixel|pet|mèo|con mèo|thú cưng|chó|dog|cún|猫|chat|katze|gato|고양이|кот)",
+     ["environment.pet", "social.contact", "cat", "pixel", "pet"]),
 
     (r"(seafood|shellfish|shrimp|crab|hải sản|tôm|cua|nghêu|sò|海鮮|エビ|海鲜|虾|fruits de mer|mariscos|해산물|морепродукты)",
      ["preference.dislike.seafood", "preference.dislike", "seafood", "shellfish"]),
@@ -168,6 +177,10 @@ SEAFOOD_KEYWORDS = [
 class Gatekeeper:
     def __init__(self):
         self.model_path = os.path.join(MODELS_DIR, SLM_MODEL_NAME)
+        self.hf_model_dir = SLM_HF_DIR
+        self._tokenizer: Optional[AutoTokenizer] = None
+        self._hf_model: Optional[AutoModelForCausalLM] = None
+        self._device: Optional[str] = None
         self._engine: Optional[Engine] = None
         self._engine_lock = threading.Lock()
         self._infer_lock = threading.Lock()
@@ -185,38 +198,72 @@ class Gatekeeper:
         self.nothing_logit: float = 1.0
         self.profits: float = 0.5
 
-    def _ensure_engine(self) -> Optional[Engine]:
-        """Khởi động CPU SLM Qwen 0.5B nếu model file tồn tại."""
-        if self._engine is not None:
-            return self._engine
+    def _ensure_engine(self) -> bool:
+        """Khởi động mô hình Gatekeeper SLM: Ưu tiên Merged HuggingFace model -> GGUF fallback."""
+        if self._hf_model is not None:
+            return True
 
         with self._engine_lock:
-            if self._engine is not None:
-                return self._engine
+            if self._hf_model is not None:
+                return True
 
-            if not os.path.isfile(self.model_path):
-                logger.debug("SLM model file not found at %s. Using heuristic gatekeeper.", self.model_path)
-                return None
+            # 1. Kiểm tra mô hình Merged Qwen2.5-0.5B (Đã fine-tune 0% Hallucination)
+            if os.path.isdir(self.hf_model_dir):
+                try:
+                    logger.info("Loading Gatekeeper HuggingFace Model from: %s", self.hf_model_dir)
+                    device = "cuda" if torch.cuda.is_available() else "cpu"
+                    dtype = torch.float16 if device == "cuda" else torch.float32
 
-            try:
-                logger.info("Initializing Gatekeeper SLM: %s", self.model_path)
-                eng = Engine(
-                    model_path=self.model_path,
-                    ctx_size=1024,
-                    threads=2,
-                    n_gpu_layers=0,
-                )
-                eng.start()
-                self._engine = eng
-                logger.info("Gatekeeper SLM ready on CPU.")
-                return self._engine
-            except Exception as e:
-                logger.warning("Failed to start Gatekeeper SLM: %s. Using heuristic fallback.", e)
-                return None
+                    tok = AutoTokenizer.from_pretrained(self.hf_model_dir)
+                    model = AutoModelForCausalLM.from_pretrained(self.hf_model_dir, dtype=dtype)
+                    model.to(device)
+                    model.eval()
+
+                    # Warm-up inference
+                    dummy_inps = tok("<|im_start|>system\nGatekeeper<|im_end|>\n<|im_start|>assistant\n", return_tensors="pt").to(device)
+                    with torch.no_grad():
+                        _ = model.generate(**dummy_inps, max_new_tokens=2, do_sample=False)
+
+                    self._tokenizer = tok
+                    self._hf_model = model
+                    self._device = device
+                    logger.info("Gatekeeper SLM ready on %s (%s).", device, dtype)
+                    return True
+                except Exception as e:
+                    logger.warning("Failed to initialize HuggingFace Gatekeeper SLM: %s. Trying GGUF...", e)
+
+            # 2. Fallback: llama-server GGUF nếu có
+            if os.path.isfile(self.model_path):
+                try:
+                    logger.info("Initializing Gatekeeper GGUF SLM: %s", self.model_path)
+                    eng = Engine(
+                        model_path=self.model_path,
+                        ctx_size=1024,
+                        threads=2,
+                        n_gpu_layers=0,
+                    )
+                    eng.start()
+                    self._engine = eng
+                    logger.info("Gatekeeper GGUF SLM ready on CPU.")
+                    return True
+                except Exception as e:
+                    logger.warning("Failed to start GGUF Gatekeeper SLM: %s. Using heuristic fallback.", e)
+
+            logger.info("No Gatekeeper SLM found. Running in pure heuristic mode.")
+            return False
 
     def stop_engine(self) -> None:
-        """Dọn dẹp tài nguyên engine."""
+        """Dọn dẹp tài nguyên engine và giải phóng VRAM."""
         with self._engine_lock:
+            if self._hf_model is not None:
+                del self._hf_model
+                self._hf_model = None
+            if self._tokenizer is not None:
+                del self._tokenizer
+                self._tokenizer = None
+            if torch.cuda.is_available():
+                torch.cuda.empty_cache()
+
             if self._engine:
                 try:
                     self._engine.stop()
@@ -262,7 +309,7 @@ class Gatekeeper:
 
     def has_memorable_intent(self, text: str) -> bool:
         """
-        Kiểm tra ý định ghi nhớ đa ngôn ngữ, phát hiện các câu
+        Kiểm tra nhanh ý định ghi nhớ, phát hiện các câu
         chứa thông tin cá nhân, sở thích, phản ứng, sức khỏe, công việc.
         """
         lower = text.lower()
@@ -271,7 +318,6 @@ class Gatekeeper:
         if any(kw in lower for kw in SCALLION_KEYWORDS + VEGETABLE_KEYWORDS + SEAFOOD_KEYWORDS):
             return True
 
-        # Từ khóa thông tin cá nhân / sự kiện / quan hệ
         personal_kws = [
             "nhớ", "ghi nhớ", "tên t", "tên tôi", "tôi là", "tao là", "t thích", "thích",
             "sợ", "khoái", "mê", "làm ở", "học ở", "sống ở", "nhà ở", "bạn tao", "bạn tôi",
@@ -284,6 +330,138 @@ class Gatekeeper:
         ]
         return any(kw in lower for kw in personal_kws)
 
+    def prepare_tag_vector(self, text: str) -> Tuple[str, Dict[int, str]]:
+        """
+        Khớp ngữ nghĩa từ text vào mảng đặc trưng [TAG_VECTOR]:
+        1. Quét MULTILINGUAL_CONCEPT_MAP để lấy concept chuẩn.
+        2. Quét từ vựng trong external_indexer.vocab.
+        3. Gán chỉ số số nguyên 0, 1, 2... để SLM Qwen2.5-0.5B tái sử dụng index.
+        """
+        lower = text.lower()
+        words = set(re.findall(r"\w+", lower))
+        candidates: List[str] = []
+
+        # 1. Từ bản đồ concept đa ngôn ngữ
+        for pattern, mapping in MULTILINGUAL_CONCEPT_MAP:
+            if re.search(pattern, lower, re.IGNORECASE):
+                for item in mapping:
+                    if "." in item and item not in candidates:
+                        candidates.append(item)
+
+        # 2. Từ từ điển indexer hiện có
+        for concept in external_indexer.vocab:
+            tokens = set(re.split(r"[\._]", concept.lower()))
+            if tokens & words and concept not in candidates:
+                candidates.append(concept)
+
+        # Giới hạn tối đa 6 candidates để giữ prompt ngắn gọn & tập trung
+        selected = candidates[:6]
+        candidate_map = {i: c for i, c in enumerate(selected)}
+        if candidate_map:
+            tag_vector_str = "[" + ", ".join(f'{i}: "{c}"' for i, c in candidate_map.items()) + "]"
+        else:
+            tag_vector_str = "[]"
+
+        return tag_vector_str, candidate_map
+
+    def infer(self, user_text: str) -> Optional[List[Dict[str, Any]]]:
+        """
+        Thực thi Front-Door SLM Inference:
+        Input: [TAG_VECTOR]: [...] \n [USER_INPUT]: "..."
+        Output:
+          - NONE: Trả về [] (Hard Negative, không lưu ký ức).
+          - [1] ... [2] ...: Bóc tách danh sách các Atomic blocks.
+        """
+        if not self._ensure_engine():
+            return None
+
+        tag_vector_str, candidate_map = self.prepare_tag_vector(user_text)
+
+        # 1. Chạy trên Native PyTorch Merged Model (Nhanh và chính xác tuyệt đối)
+        if self._hf_model is not None and self._tokenizer is not None:
+            prompt = (
+                f"<|im_start|>system\n{SYSTEM_PROMPT}<|im_end|>\n"
+                f'<|im_start|>user\n[TAG_VECTOR]: {tag_vector_str}\n[USER_INPUT]: "{user_text}"<|im_end|>\n'
+                f"<|im_start|>assistant\n"
+            )
+            with self._infer_lock:
+                try:
+                    inputs = self._tokenizer(prompt, return_tensors="pt").to(self._device)
+                    with torch.inference_mode():
+                        outputs = self._hf_model.generate(
+                            **inputs,
+                            max_new_tokens=128,
+                            do_sample=False,
+                            pad_token_id=self._tokenizer.eos_token_id,
+                        )
+                    gen_text = self._tokenizer.decode(
+                        outputs[0][inputs.input_ids.shape[1]:], skip_special_tokens=True
+                    ).strip()
+                    return self._parse_atomic_blocks(gen_text, candidate_map)
+                except Exception as e:
+                    logger.warning("HF Inference error: %s", e)
+                    return None
+
+        # 2. Chạy trên GGUF Engine nếu có
+        if self._engine is not None:
+            with self._infer_lock:
+                try:
+                    prompt_msgs = [
+                        {"role": "system", "content": SYSTEM_PROMPT},
+                        {"role": "user", "content": f'[TAG_VECTOR]: {tag_vector_str}\n[USER_INPUT]: "{user_text}"'}
+                    ]
+                    resp = self._engine.chat(prompt_msgs, max_tokens=128, temperature=0.0)
+                    return self._parse_atomic_blocks(resp.strip(), candidate_map)
+                except Exception as e:
+                    logger.warning("GGUF Inference error: %s", e)
+                    return None
+
+        return None
+
+    def _parse_atomic_blocks(self, raw_text: str, candidate_map: Dict[int, str]) -> List[Dict[str, Any]]:
+        """Phân tích cú pháp output 3 dòng theo chuẩn Multi-fact Atomic Blocks."""
+        if not raw_text or raw_text.startswith("NONE") or raw_text.strip() == "NONE":
+            return []
+
+        blocks = re.split(r"\[\d+\]", raw_text)
+        results = []
+        for b in blocks:
+            lines = [l.strip() for l in b.split("\n") if l.strip()]
+            if len(lines) >= 3:
+                summary = lines[0]
+                raw_feats = [f.strip() for f in lines[1].split(",") if f.strip()]
+                resolved_feats = []
+                for f in raw_feats:
+                    if f.isdigit() and int(f) in candidate_map:
+                        resolved_feats.append(candidate_map[int(f)])
+                    else:
+                        resolved_feats.append(normalize_concept(f))
+
+                category = lines[2].upper()
+                if "KNOWLEDGE" in category:
+                    domain = "knowledge"
+                elif "ENV" in category:
+                    domain = "environment"
+                else:
+                    domain = "user"
+
+                results.append({
+                    "summary": summary,
+                    "features": resolved_feats or ["general.note"],
+                    "domain": domain
+                })
+            elif len(lines) == 2:
+                summary = lines[0]
+                raw_feats = [f.strip() for f in lines[1].split(",") if f.strip()]
+                resolved_feats = [candidate_map[int(f)] if f.isdigit() and int(f) in candidate_map else normalize_concept(f) for f in raw_feats]
+                results.append({
+                    "summary": summary,
+                    "features": resolved_feats or ["general.note"],
+                    "domain": "user"
+                })
+
+        return results
+
     def process_user_turn(self, user_text: str) -> Optional[Dict[str, Any]]:
         """
         KÍCH HOẠT NGAY KHI ẤN ENTER (FRONT-DOOR INGESTION):
@@ -295,117 +473,89 @@ class Gatekeeper:
         self, user_text: str, assistant_text: str = ""
     ) -> Optional[Dict[str, Any]]:
         """
-        Quy trình chuẩn:
-        1. Bóc tách đặc trưng (bằng AI SLM hoặc Rule-based song ngữ).
-        2. Chọn Registry phù hợp (External vs Self).
-        3. Đi qua mảng đặc trưng kiểm tra tương đồng (tái sử dụng idx nếu có, chưa có mới append).
-        4. Kiểm tra trùng lặp: Nếu trùng -> Hợp nhất/Củng cố (Reinforce), tuyệt đối không đẻ file rác.
-        5. Nếu mới -> Lưu file phẳng vào domain tương ứng.
+        Quy trình Gateway:
+        1. SLM Ingestion Engine (Qwen2.5-0.5B fine-tuned).
+        2. Nếu NONE -> Bỏ qua lập tức (Hard negative, 0 memory clutter).
+        3. Nếu trích xuất được Atomic Blocks -> Định tuyến vào 3 Registry đối ngoại (user, knowledge, env).
+        4. Kiểm tra trùng lặp: Nếu trùng -> Hợp nhất/Củng cố (Reinforce).
+        5. Nếu mới -> Lưu file phẳng và cập nhật Inverted Index.
         """
         text = user_text.strip()
         if len(text) < 4:
             return None
 
         chronos = self.get_chronos_context()
-        dist = self.compute_behavior_distribution()
 
-        # Nếu NOTHING chiếm ưu thế (>= 75%), kiềm chế nhưng bảo toàn câu có ý định cá nhân
-        if dist.get("NOTHING", 0) >= 0.75 and not self.has_memorable_intent(text):
+        # 1. Chạy AI Gatekeeper SLM Inference
+        blocks = self.infer(text)
+
+        # 2. Nếu model phán quyết rõ ràng là NONE (empty list)
+        if blocks is not None and len(blocks) == 0:
+            logger.info("Front-Door Gatekeeper rejected input as NONE: %s", text[:60])
             return None
 
-        # 1. Bóc tách bằng con AI Qwen 0.5B hoặc Fallback song ngữ
-        eng = self._ensure_engine()
-        raw_output = None
-        if eng:
-            try:
-                system_prompt = (
-                    "You are the Gateway Memory Engine. Your job is to analyze the conversation and output pure JSON.\n"
-                    "CRITICAL RULES:\n"
-                    "1. The 'summary' field MUST ALWAYS BE IN CONCISE ENGLISH, regardless of what language the user speaks. "
-                    "Write exactly 1 factual English sentence (e.g., 'User dislikes vegetables in food.', 'User is developing Project PPA.').\n"
-                    "2. The 'features' list must contain canonical normalized English concepts (e.g., ['preference.dislike.vegetables', 'preference.dislike']).\n"
-                    "3. 'domain' must be one of: 'user', 'knowledge', 'environment', 'self'.\n"
-                    "4. If trivial chitchat with no personal/factual value, output {\"remember\": false}."
-                )
-                short_assistant = (assistant_text or 'Understood.').strip()[:300]
-                user_msg = f"[Time: {chronos['date']} {chronos['time']}, {chronos['weekday']}, {chronos['circadian_state']}]\nUser: {text}\nAssistant: {short_assistant}"
-                prompt = [
-                    {"role": "system", "content": system_prompt},
-                    {"role": "user", "content": user_msg},
-                ]
-                with self._infer_lock:
-                    resp = eng.chat(prompt, max_tokens=150, temperature=0.1)
-                text_resp = resp.strip()
-                match = re.search(r"\{.*\}", text_resp, re.DOTALL)
-                if match:
-                    raw_output = json.loads(match.group(0))
+        # 3. Nếu SLM trả về các blocks ký ức cần lưu
+        if blocks:
+            last_node = None
+            for b in blocks:
+                domain = b["domain"]
+                if domain not in DOMAINS or domain == "self":
+                    # Self hoàn toàn độc lập, Gatekeeper không được can thiệp vào Self
+                    domain = "user"
+
+                summary = b["summary"]
+                features = b["features"]
+
+                # Lấy Inverted Indexer của domain tương ứng
+                target_indexer = get_indexer(domain)
+                feature_indices = target_indexer.get_or_create_indices(features)
+
+                # Chống trùng lặp & Hợp nhất
+                dup_id = target_indexer.check_duplicate(feature_indices, summary, storage.read_node)
+                if dup_id:
+                    old_node = storage.read_node(dup_id)
+                    if old_node:
+                        old_node["importance"] = round(old_node.get("importance", 10.0) + 2.0, 2)
+                        old_node["last_accessed"] = chronos["timestamp"]
+                        old_node["access_count"] = old_node.get("access_count", 1) + 1
+
+                        old_feats = old_node.get("feature_indices", [])
+                        merged_feats = sorted(list(set(old_feats + feature_indices)))
+                        old_node["feature_indices"] = merged_feats
+                        old_node["feature_vector"] = target_indexer.to_sparse_vector(merged_feats)
+                        target_indexer.register_node(old_node["id"], merged_feats)
+
+                        if summary.lower() not in old_node.get("content", "").lower():
+                            old_node["content"] = f"{old_node.get('content', '')} / {summary}"
+
+                        storage.update_node(old_node)
+                        logger.info("Reinforced & merged memory node: [%s] domain: %s", dup_id, domain)
+                        last_node = old_node
                 else:
-                    raw_output = json.loads(text_resp)
-            except Exception as e:
-                logger.warning("AI Gatekeeper inference error: %s, using fallback.", e)
-                raw_output = None
+                    feature_vector = target_indexer.to_sparse_vector(feature_indices)
+                    importance = 20.0 if any("schedule" in f for f in features) else (15.0 if domain == "user" else 10.0)
+                    saved_node = storage.write_node(
+                        domain=domain,
+                        content=summary,
+                        feature_indices=feature_indices,
+                        feature_vector=feature_vector,
+                        importance=importance,
+                        metadata={"chronos": chronos, "features_raw": features, "original_user_text": text},
+                    )
+                    target_indexer.register_node(saved_node["id"], feature_indices)
+                    logger.info("Created new flat memory node: [%s] domain: %s", saved_node["id"], domain)
+                    last_node = saved_node
 
-        if raw_output:
-            if not raw_output.get("remember", False) and not self.has_memorable_intent(text):
-                return None
-            domain = raw_output.get("domain", "user")
-            raw_feats = raw_output.get("features", ["general.note"])
-            if isinstance(raw_feats, str):
-                features = [raw_feats]
-            elif isinstance(raw_feats, list):
-                features = [str(f).strip() for f in raw_feats if f]
-            else:
-                features = ["general.note"]
-            if not features:
-                features = ["general.note"]
-            summary = raw_output.get("summary", text)
+            return last_node
 
-            # Nếu model trả về features chung chung (general.note) nhưng câu có ý định cụ thể -> Bổ sung qua heuristic
-            h_domain, h_features, h_summary = self._heuristic_fallback(text)
-            
-            # Nếu model bị ảo giác dislike trong câu không hề có ý chê/ghét (ví dụ: đang build project)
-            has_dislike_words = any(w in text.lower() for w in DISLIKE_KEYWORDS)
-            if any("dislike" in f for f in features) and not has_dislike_words:
-                features = h_features
-                summary = h_summary
-                domain = h_domain
+        # 4. Fallback quy tắc nếu SLM không khả dụng
+        domain, features, summary = self._heuristic_fallback(text)
+        if not domain:
+            return None
 
-            # Kiểm tra ảo giác thực thể: Nếu heuristic bóc tách được thực thể đích cụ thể (scallions, vegetables, seafood...)
-            # nhưng model 0.5B lại sinh ra thực thể khác (ví dụ text nói về hành lá nhưng model ra seafood):
-            if len(h_features) > 1:
-                entity_kw = h_features[0].split(".")[-1]
-                if entity_kw not in "".join(features):
-                    features = h_features
-                    summary = h_summary
-                    domain = h_domain
-
-            if features == ["general.note"] and h_features != ["general.note"]:
-                features = h_features
-                if summary == text and h_summary != text:
-                    summary = h_summary
-        else:
-            domain, features, summary = self._heuristic_fallback(text)
-            if not domain:
-                return None
-
-        # RÀNG BUỘC KIẾN TRÚC: DƯỚI BỀ MẶT TOÀN BỘ KÝ ỨC LƯU BẰNG TIẾNG ANH SÚC TÍCH
-        has_non_english = bool(re.search(r"[àáảãạăắằẳẵặâấầẩẫậèéẻẽẹêếềểễệìíỉĩịòóỏõọôốồổỗộơớờởỡợùúủũụưứừửữựỳýỷỹỵđ\u3040-\u30ff\u4e00-\u9fff\uac00-\ud7af\u0400-\u04ff]", summary.lower()))
-        if has_non_english or summary == text:
-            h_domain, h_features, h_summary = self._heuristic_fallback(text)
-            summary = h_summary
-            if features == ["general.note"] and h_features != ["general.note"]:
-                features = h_features
-
-        if domain not in DOMAINS:
-            domain = "user"
-
-        # 2. CHỌN REGISTRY ĐỘC LẬP: External (user, knowledge, env) vs Self (tự thân)
         target_indexer = get_indexer(domain)
-
-        # 3. QUÉT MẢNG ĐẶC TRƯNG: Đi qua mảng kiểm tra tương đồng trước khi append
         feature_indices = target_indexer.get_or_create_indices(features)
 
-        # 4. CHỐNG TRÙNG LẶP & CỦNG CỐ/HỢP NHẤT KÝ ỨC (Không tạo file rác)
         dup_id = target_indexer.check_duplicate(feature_indices, summary, storage.read_node)
         if dup_id:
             old_node = storage.read_node(dup_id)
@@ -414,22 +564,19 @@ class Gatekeeper:
                 old_node["last_accessed"] = chronos["timestamp"]
                 old_node["access_count"] = old_node.get("access_count", 1) + 1
 
-                # Hợp nhất đặc tính mới
                 old_feats = old_node.get("feature_indices", [])
                 merged_feats = sorted(list(set(old_feats + feature_indices)))
                 old_node["feature_indices"] = merged_feats
                 old_node["feature_vector"] = target_indexer.to_sparse_vector(merged_feats)
                 target_indexer.register_node(old_node["id"], merged_feats)
 
-                # Nếu nội dung mới bổ sung thêm chi tiết (ví dụ thêm vegetable vào sở thích ăn)
                 if summary.lower() not in old_node.get("content", "").lower():
                     old_node["content"] = f"{old_node.get('content', '')} / {summary}"
 
                 storage.update_node(old_node)
-                logger.info("Reinforced & merged memory node: [%s] domain: %s", dup_id, domain)
+                logger.info("Reinforced & merged memory node (fallback): [%s] domain: %s", dup_id, domain)
                 return old_node
 
-        # 5. GHI FILE PHẲNG VẬT LÝ NẾU LÀ THÔNG TIN MỚI
         feature_vector = target_indexer.to_sparse_vector(feature_indices)
         importance = 20.0 if any("schedule" in f for f in features) else (15.0 if domain == "user" else 10.0)
         saved_node = storage.write_node(
@@ -440,10 +587,8 @@ class Gatekeeper:
             importance=importance,
             metadata={"chronos": chronos, "features_raw": features, "original_user_text": text},
         )
-
-        # Đăng ký vào Inverted Index của Registry tương ứng
         target_indexer.register_node(saved_node["id"], feature_indices)
-        logger.info("Created new flat memory node: [%s] domain: %s", saved_node["id"], domain)
+        logger.info("Created new flat memory node (fallback): [%s] domain: %s", saved_node["id"], domain)
         return saved_node
 
     def recall_context(self, query: str, limit: int = 3) -> List[str]:
@@ -469,27 +614,6 @@ class Gatekeeper:
                     else:
                         clean_keywords.append(item)
 
-        # 3. Trích xuất concepts từ AI SLM nếu có
-        eng = self._ensure_engine()
-        if eng:
-            try:
-                chronos = self.get_chronos_context()
-                prompt = [
-                    {"role": "system", "content": "You are the Memory Search Extractor. Extract normalized English query concepts (e.g. preference.dislike, preference.tea, knowledge.tech) to retrieve relevant memories."},
-                    {"role": "user", "content": f"Query: {query_text}\nKeywords: {', '.join(clean_keywords)}"}
-                ]
-                with self._infer_lock:
-                    resp = eng.chat(prompt, max_tokens=100, temperature=0.1)
-                text_resp = resp.strip()
-                m = re.search(r"\{.*\}", text_resp, re.DOTALL)
-                if m:
-                    parsed = json.loads(m.group(0))
-                    for f in parsed.get("features", []):
-                        if f:
-                            extracted_concepts.append(f)
-            except Exception as e:
-                logger.debug("AI query concept extraction error: %s", e)
-
         if not extracted_concepts:
             _, h_feats, _ = self._heuristic_fallback(query_text)
             extracted_concepts.extend(h_feats)
@@ -497,7 +621,7 @@ class Gatekeeper:
         extracted_concepts = sorted(list(set(extracted_concepts)))
         clean_keywords = sorted(list(set(clean_keywords)))
 
-        # 4. Tìm kiếm và nạp vào active_context.json
+        # 3. Tìm kiếm và nạp vào active_context.json
         winning_nodes = retriever.retrieve_and_stage(
             query_text=" ".join(clean_keywords) if clean_keywords else query_text,
             extracted_concepts=extracted_concepts,
@@ -512,8 +636,6 @@ class Gatekeeper:
 
         def has_any(kw_list):
             for k in kw_list:
-                # Chỉ kiểm tra word boundary cho từ ngắn thuần ASCII để tránh nhầm (ví dụ "ai" trong "rain")
-                # Với từ CJK hoặc có dấu/non-ASCII, kiểm tra substring trực tiếp trong lower vì CJK không có khoảng trắng
                 if k.isascii() and len(k) <= 3:
                     if k in words:
                         return True

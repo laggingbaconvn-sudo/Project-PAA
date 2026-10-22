@@ -30,7 +30,8 @@ VIETNAMESE_STOPWORDS = {
     "mai", "giờ", "mày", "tao", "tôi", "ông", "bà", "bác", "anh", "chị", "em",
     "chúng", "mình", "nó", "họ", "gì", "nào", "sao", "thế", "đâu", "ai", "không",
     "chưa", "rồi", "rất", "quá", "lắm", "nhé", "nha", "ạ", "ơi", "ê", "ủa", "alo",
-    "chào", "hello", "hi", "bye", "xem", "nói", "nghe", "biết", "muốn", "thấy"
+    "chào", "hello", "hi", "bye", "xem", "nói", "nghe", "biết", "muốn", "thấy",
+    "buổi", "sáng", "trưa", "chiều", "tối"
 }
 
 ENGLISH_STOPWORDS = {
