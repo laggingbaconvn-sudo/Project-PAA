@@ -632,17 +632,23 @@ class LinkTaker:
         shared_margin: float = SHARED_MARGIN,
         min_overlap_ratio: float = MIN_OVERLAP_RATIO,
         auto_save: bool = True,
+        auto: bool = False,
     ) -> Dict[str, Any]:
         """
         Tự động link toàn bộ các node chưa được link cho một Node trung tâm (Focused Node):
         - BẮT BUỘC tham số đầu vào phải là một Focused Node. Nếu là node thường/branch thuộc
-          Focused khác, báo lỗi: LinkingError("Linking Error: Required Focused Node").
+          Focused khác và auto=False (mặc định), chặn đứng và báo lỗi:
+          RequiredFocusedNodeError("Linking Error: Required Focused Node") để tránh bug.
+        - Nếu auto=True: đi thẳng vào Hướng A (Auto-Promotion), tự động thăng cấp node này
+          thành Focused Node chính thống với đầy đủ thẩm quyền mỏ neo, sau đó bung toàn bộ
+          sức mạnh tạo nên một Focused Link hoàn chỉnh mạnh mẽ.
         - Nếu Focused Node đã có link, tự động reset/xóa sạch toàn bộ link cũ trong cluster
           (đối với Shared link thì chỉ xóa khoang link của Focused này, giữ nguyên các Focused khác).
         - Quét lan truyền theo từng tầng đồng tâm (F0 -> F1 -> F2 -> ... -> Fn).
         """
         focused_id = str(focused_id)
         node_map: Dict[str, Dict[str, Any]] = {}
+        was_promoted = False
 
         if candidate_pool is not None:
             for item in candidate_pool:
@@ -674,7 +680,29 @@ class LinkTaker:
 
         # RÀNG BUỘC: Buộc phải là một Focused Node (Node trung tâm)
         if not self.is_focused_node(focused_node):
-            raise RequiredFocusedNodeError("Linking Error: Required Focused Node")
+            if not auto:
+                raise RequiredFocusedNodeError("Linking Error: Required Focused Node")
+
+            # HƯỚNG A: TỰ ĐỘNG THĂNG CẤP THÀNH FOCUSED CHÍNH THỐNG (auto=True)
+            was_promoted = True
+            logger.info("Auto-Promoting non-focused node [%s] to Focused Node (auto=True)", focused_id)
+            old_cluster_id = focused_node.get("cluster_id")
+            if old_cluster_id and old_cluster_id != focused_id:
+                old_foc = node_map.get(old_cluster_id)
+                if old_foc:
+                    old_links = old_foc.get("links", [])
+                    if focused_id in old_links:
+                        old_foc["links"] = [l for l in old_links if l != focused_id]
+                    old_cl = old_foc.get("cluster_links", {}).get(old_cluster_id, [])
+                    old_foc.setdefault("cluster_links", {})[old_cluster_id] = [
+                        l for l in old_cl if (l.get("target_id") if isinstance(l, dict) else str(l)) != focused_id
+                    ]
+
+            focused_node["role"] = "focused"
+            focused_node["cluster_id"] = focused_id
+            focused_node["is_shared"] = False
+            focused_node["shared_clusters"] = [focused_id]
+            self.record_focused(focused_id)
 
         # Đảm bảo vai trò Focused
         focused_node["role"] = "focused"
@@ -792,6 +820,7 @@ class LinkTaker:
 
         return {
             "focused_id": focused_id,
+            "promoted": was_promoted,
             "total_nodes_in_cluster": len(visited),
             "total_links_created": total_links_created,
             "depth_reached": len(layers) - 1,

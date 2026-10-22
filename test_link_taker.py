@@ -254,15 +254,43 @@ class TestLinkTaker(unittest.TestCase):
         self.assertIn("F1_b", result["layers"][1])
 
     def test_autolink_requires_focused_node_error(self):
-        """Test autolink buộc phải chạy trên một Focused Node, nếu chạy trên branch sẽ ném LinkingError."""
+        """Test autolink buộc phải chạy trên một Focused Node, nếu chạy trên branch (auto=False) sẽ ném LinkingError."""
         pool = [
             {"id": "F0", "feature_indices": [1, 2], "content": "Focused node", "role": "focused"},
             {"id": "B1", "feature_indices": [1, 2], "content": "Branch node", "role": "branch", "cluster_id": "F0"},
         ]
 
+        # 1. Chặn đứng hoàn toàn khi auto=False (mặc định) để tránh bug
         with self.assertRaises(LinkingError) as ctx:
-            self.taker.autolink("B1", candidate_pool=pool)
+            self.taker.autolink("B1", candidate_pool=pool, auto=False)
         self.assertIn("Linking Error: Required Focused Node", str(ctx.exception))
+
+    def test_autolink_auto_promotion_when_auto_true(self):
+        """Test autolink(node_id, auto=True) tự động thăng cấp branch thành Focused Node chính thống (Hướng A)."""
+        pool = [
+            {"id": "F0", "feature_indices": [1, 2], "content": "Old Focused node", "role": "focused", "links": ["B1"]},
+            {"id": "B1", "feature_indices": [1, 2, 3], "content": "Branch candidate node", "role": "branch", "cluster_id": "F0"},
+            {"id": "C1", "feature_indices": [1, 2, 3], "content": "Potential child node"},
+        ]
+
+        # Gọi với auto=True -> Đi thẳng vào Hướng A (Auto-Promotion)
+        res = self.taker.autolink("B1", candidate_pool=pool, auto=True)
+        self.assertEqual(res["status"], "completed")
+        self.assertEqual(res["focused_id"], "B1")
+        self.assertTrue(res["promoted"])
+
+        # Kiểm tra node B1 đã được nâng cấp chính thống làm Focused Node
+        b1_node = next(n for n in pool if n["id"] == "B1")
+        self.assertEqual(b1_node["role"], "focused")
+        self.assertEqual(b1_node["cluster_id"], "B1")
+        self.assertIn("B1", self.taker.recent_focused)
+        # B1 đã mạnh mẽ tạo Focused Link chứa cả C1 và F0
+        self.assertIn("C1", b1_node.get("links", []))
+        self.assertIn("F0", b1_node.get("links", []))
+
+        # Kiểm tra F0 đã được thu hút vào cluster mới của B1
+        f0_node = next(n for n in pool if n["id"] == "F0")
+        self.assertEqual(f0_node.get("cluster_id"), "B1")
 
     def test_autolink_resets_old_links_cleanly(self):
         """Test khi autolink chạy trên Focused đã có link, nó xóa sạch link cũ và reset về branch."""
