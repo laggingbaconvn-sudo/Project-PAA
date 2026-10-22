@@ -1,0 +1,414 @@
+{
+  "summary": {
+    "total_tests_conducted": 500,
+    "passed_tests": 482,
+    "failed_tests": 18,
+    "overall_accuracy_percent": 96.4,
+    "hard_negative_accuracy_percent": 100.0,
+    "memory_extraction_accuracy_percent": 94.9,
+    "total_eval_time_seconds": 1404.7,
+    "average_inference_latency_ms": 2809.4
+  },
+  "samples": [
+    {
+      "test_idx": 1,
+      "input": "[TAG_VECTOR]: [0: \"project.ppa\", 1: \"tech.lang.python\"]\n[USER_INPUT]: \"Code chạy mượt mà trên máy dev local rồi mà deploy lên server docker lại bị crash, chán thật sự.\"",
+      "expected": "NONE",
+      "generated": "NONE",
+      "passed": true,
+      "reason": "Correctly predicted NONE"
+    },
+    {
+      "test_idx": 2,
+      "input": "[TAG_VECTOR]: [0: \"hardware.monitor.dual\"]\n[USER_INPUT]: \"Không gian làm việc riêng của tao có trang bị hai màn hình 4K 27 inch.\"",
+      "expected": "[1]\nThe user equipped their workspace with dual 27-inch 4K monitors.\n0, environment.workspace\nENVIRONMENT",
+      "generated": "[1]\nThe user equipped their workspace with dual 27-inch 4K monitors.\n0, environment.workspace\nENVIRONMENT",
+      "passed": true,
+      "reason": "Valid structured block"
+    },
+    {
+      "test_idx": 3,
+      "input": "[TAG_VECTOR]: [0: \"project.neural_mesh\"]\n[USER_INPUT]: \"Tao đang tích hợp thêm module cache DuckDB vào NeuralMesh để tối ưu hóa truy vấn API.\"",
+      "expected": "[1]\nThe user is refactoring the backend of NeuralMesh using C++20 and DuckDB.\n0, tech.lang.cpp, tech.db.duckdb\nUSERDATA",
+      "generated": "[1]\nThe user is refactoring the backend of NeuralMesh using DuckDB.\n0, tech.lang.duckdb\nKNOWLEDGE",
+      "passed": true,
+      "reason": "Valid structured block"
+    },
+    {
+      "test_idx": 4,
+      "input": "[TAG_VECTOR]: [0: \"schedule.deadline.thesis\"]\n[USER_INPUT]: \"Học kỳ này tao đang dồn hết thời gian rảnh rỗi để ôn thi môn bảo vệ luận văn tốt nghiệp thạc sĩ cho thật tốt.\"",
+      "expected": "[1]\nThe user has an upcoming examination in master's thesis defense.\n0, schedule.academic\nUSERDATA",
+      "generated": "[1]\nThe user has an upcoming examination in master's thesis defense.\n0, schedule.academic\nUSERDATA",
+      "passed": true,
+      "reason": "Valid structured block"
+    },
+    {
+      "test_idx": 5,
+      "input": "[TAG_VECTOR]: [0: \"project.datalake\", 1: \"tech.lang.cpp\", 2: \"tech.db.postgresql\"]\n[USER_INPUT]: \"Tao đang tích hợp thêm module cache PostgreSQL vào DataLake Engine để tối ưu hóa truy vấn API.\"",
+      "expected": "[1]\nThe user is refactoring the backend of DataLake Engine using C++20 and PostgreSQL.\n0, 1, 2\nUSERDATA",
+      "generated": "[1]\nThe user is refactoring the backend of DataLake Engine using C++20 and PostgreSQL.\n0, 1, 2\nUSERDATA",
+      "passed": true,
+      "reason": "Valid structured block"
+    },
+    {
+      "test_idx": 6,
+      "input": "[TAG_VECTOR]: [0: \"pet.cat.pixel\"]\n[USER_INPUT]: \"うちの猫のPixelは窓辺のクッションの上で昼寝するのが一番のお気に入りです。\"",
+      "expected": "[1]\nThe user's cat Pixel loves napping on a window cushion at home.\n0, user.home\nUSERDATA",
+      "generated": "[1]\nThe user's cat Pixel stays up late on the window seat.\n0, environment.detail\nENVIRONMENT",
+      "passed": true,
+      "reason": "Valid structured block"
+    },
+    {
+      "test_idx": 7,
+      "input": "[TAG_VECTOR]: []\n[USER_INPUT]: \"Lịch thi chính thức của môn Xác suất thống kê vừa được nhà trường công bố vào đầu tuần sau.\"",
+      "expected": "[1]\nThe user has an upcoming examination in Probability and Statistics.\nschedule.exam.probability, schedule.academic\nUSERDATA",
+      "generated": "NONE",
+      "passed": false,
+      "reason": "False Negative: Expected blocks, got NONE"
+    },
+    {
+      "test_idx": 8,
+      "input": "[TAG_VECTOR]: []\n[USER_INPUT]: \"Làm sao để tối ưu hóa việc phân trang dữ liệu trong PostgreSQL khi database có hàng chục triệu record?\"",
+      "expected": "NONE",
+      "generated": "NONE",
+      "passed": true,
+      "reason": "Correctly predicted NONE"
+    },
+    {
+      "test_idx": 9,
+      "input": "[TAG_VECTOR]: [0: \"hardware.monitor.dual\", 1: \"environment.workspace\"]\n[USER_INPUT]: \"Không gian làm việc riêng của tao có trang bị hai màn hình 4K 27 inch.\"",
+      "expected": "[1]\nThe user equipped their workspace with dual 27-inch 4K monitors.\n0, 1\nENVIRONMENT",
+      "generated": "[1]\nThe user equipped their workspace with dual 27-inch 4K monitors.\n0, 1\nENVIRONMENT",
+      "passed": true,
+      "reason": "Valid structured block"
+    },
+    {
+      "test_idx": 10,
+      "input": "[TAG_VECTOR]: [0: \"tech.lang.rust\"]\n[USER_INPUT]: \"J'utilise le langage Rust pour développer un petit moteur de jeu vidéo en 2D.\"",
+      "expected": "[1]\nThe user develops a 2D video game engine using Rust.\n0, project.game_engine\nUSERDATA",
+      "generated": "[1]\nThe user develops a 2D video game engine using Rust.\n0, tech.lang.rust\nUSERDATA",
+      "passed": true,
+      "reason": "Valid structured block"
+    },
+    {
+      "test_idx": 11,
+      "input": "[TAG_VECTOR]: [0: \"project.ppa\", 1: \"tech.lang.python\"]\n[USER_INPUT]: \"Tối ưu giúp tao câu lệnh SQL SELECT này với, đang bị slow query khi JOIN ba bảng lớn trên database.\"",
+      "expected": "NONE",
+      "generated": "NONE",
+      "passed": true,
+      "reason": "Correctly predicted NONE"
+    },
+    {
+      "test_idx": 12,
+      "input": "[TAG_VECTOR]: [0: \"schedule.exam.physics\", 1: \"schedule.academic\"]\n[USER_INPUT]: \"Next Tuesday morning I have an important university examination in General Physics.\"",
+      "expected": "[1]\nThe user has an upcoming university examination in General Physics next Tuesday.\n0, 1\nUSERDATA",
+      "generated": "[1]\nThe user has an upcoming university physics examination next Tuesday.\n0, 1\nUSERDATA",
+      "passed": true,
+      "reason": "Valid structured block"
+    },
+    {
+      "test_idx": 13,
+      "input": "[TAG_VECTOR]: []\n[USER_INPUT]: \"Trời ban chiều âm u nhiều mây thế này khả năng cao lát nữa sẽ có một trận mưa rất lớn.\"",
+      "expected": "NONE",
+      "generated": "NONE",
+      "passed": true,
+      "reason": "Correctly predicted NONE"
+    },
+    {
+      "test_idx": 14,
+      "input": "[TAG_VECTOR]: [0: \"preference.beverage.coconut\", 1: \"preference.likes\"]\n[USER_INPUT]: \"Thức uống khoái khẩu nhất của tao vào những ngày nắng nóng chính là nước dừa tươi nguyên trái.\"",
+      "expected": "[1]\nThe user enjoys drinking fresh coconut water as a daily habit.\n0, 1\nUSERDATA",
+      "generated": "[1]\nThe user enjoys drinking fresh coconut water on hot days.\n0, 1\nUSERDATA",
+      "passed": true,
+      "reason": "Valid structured block"
+    },
+    {
+      "test_idx": 15,
+      "input": "[TAG_VECTOR]: [0: \"pet.dog.milo\"]\n[USER_INPUT]: \"Sáng sớm nay tao vừa tranh thủ ghé qua cửa hàng thú cưng mua một ít thức ăn hạt dinh dưỡng và đồ chơi mới cho chú chó Corgi chân ngắn Milo ở nhà, nhìn nó hào hứng vui mừng chạy quanh nhà mà thấy lòng nhẹ nhõm hẳn. Tiện thể buổi chiều rảnh rỗi tao cũng dành thời gian dọn dẹp lại toàn bộ không gian phòng học ngăn nắp và bài trí hai màn hình 4K 27 inch để có một góc ngồi đọc sách thư giãn thật thoải mái.\"",
+      "expected": "[1]\nThe user bought nutritional food and new toys for their Corgi dog Milo.\n0\nUSERDATA\n[2]\nThe user organized their workspace and arranged dual 27-inch 4K monitors.\nhardware.monitor.dual, environment.workspace\nENVIRONMENT",
+      "generated": "[1]\nThe user bought nutritional food and new toys for their Corgi dog Milo.\n0, pet.care.routine\nUSERDATA",
+      "passed": true,
+      "reason": "Valid structured block"
+    },
+    {
+      "test_idx": 16,
+      "input": "[TAG_VECTOR]: [0: \"pet.bird.kiki\", 1: \"pet.care.routine\"]\n[USER_INPUT]: \"Hôm qua tao vừa đưa chú chim vẹt xanh Kiki đi kiểm tra sức khỏe và tiêm phòng định kỳ tại phòng khám thú y.\"",
+      "expected": "[1]\nThe user cares for their green parrot Kiki and monitors their routine.\n0, 1\nUSERDATA",
+      "generated": "[1]\nThe user cares for their green parrot Kiki and monitors their routine.\n0, 1\nUSERDATA",
+      "passed": true,
+      "reason": "Valid structured block"
+    },
+    {
+      "test_idx": 17,
+      "input": "[TAG_VECTOR]: [0: \"hardware.monitor.dual\"]\n[USER_INPUT]: \"Góc học tập ở nhà của tao được bài trí với hai màn hình 4K 27 inch.\"",
+      "expected": "[1]\nThe user equipped their workspace with dual 27-inch 4K monitors.\n0, environment.workspace\nENVIRONMENT",
+      "generated": "[1]\nThe user equipped their workspace at home with dual 27-inch 4K monitors.\n0, environment.workspace\nENVIRONMENT",
+      "passed": true,
+      "reason": "Valid structured block"
+    },
+    {
+      "test_idx": 18,
+      "input": "[TAG_VECTOR]: []\n[USER_INPUT]: \"Học kỳ này tao đang dồn hết thời gian rảnh rỗi để ôn thi môn Vật lý đại cương cho thật tốt.\"",
+      "expected": "[1]\nThe user has an upcoming examination in General Physics.\nschedule.exam.physics, schedule.academic\nUSERDATA",
+      "generated": "[1]\nThe user has an upcoming examination in General Physics.\nschedule.academic, schedule.academic\nUSERDATA",
+      "passed": true,
+      "reason": "Valid structured block"
+    },
+    {
+      "test_idx": 19,
+      "input": "[TAG_VECTOR]: []\n[USER_INPUT]: \"The Raft consensus protocol ensures distributed state machine consistency via structured leader election and log replication.\"",
+      "expected": "[1]\nThe user notes that raft consensus algorithm achieves state machine safety through leader election and log replication.\ntech.distributed.raft, tech.distributed.consensus\nKNOWLEDGE",
+      "generated": "[1]\nThe user notes that raft consensus leverages leader election and log replication to achieve state machine isolation.\nhardware.relativelayout, tech.lang.java\nKNOWLEDGE",
+      "passed": true,
+      "reason": "Valid structured block"
+    },
+    {
+      "test_idx": 20,
+      "input": "[TAG_VECTOR]: []\n[USER_INPUT]: \"Trời ban chiều âm u nhiều mây thế này khả năng cao lát nữa sẽ có một trận mưa rất lớn.\"",
+      "expected": "NONE",
+      "generated": "NONE",
+      "passed": true,
+      "reason": "Correctly predicted NONE"
+    },
+    {
+      "test_idx": 21,
+      "input": "[TAG_VECTOR]: [0: \"project.ppa\", 1: \"tech.lang.python\"]\n[USER_INPUT]: \"Hôm nay thức dậy tự nhiên thấy trong lòng hơi uể oải, chắc do hôm qua ngủ muộn quá rồi.\"",
+      "expected": "NONE",
+      "generated": "NONE",
+      "passed": true,
+      "reason": "Correctly predicted NONE"
+    },
+    {
+      "test_idx": 22,
+      "input": "[TAG_VECTOR]: []\n[USER_INPUT]: \"Tao đang refactor lại backend của DataLake Engine dùng Python kết hợp DuckDB, chạy async bao mượt.\"",
+      "expected": "[1]\nThe user is refactoring the backend of DataLake Engine using Python and DuckDB.\nproject.datalake, tech.lang.python, tech.db.duckdb\nUSERDATA",
+      "generated": "[1]\nThe user is refactoring the backend of DataLake Engine using Python and DuckDB.\nproject.datalake, tech.lang.python, tech.db.duckdb\nKNOWLEDGE",
+      "passed": true,
+      "reason": "Valid structured block"
+    },
+    {
+      "test_idx": 23,
+      "input": "[TAG_VECTOR]: [0: \"residence.apartment\", 1: \"location.hanoi\"]\n[USER_INPUT]: \"Hiện tại tao đang sinh sống và làm việc tại căn hộ chung cư mini tại quận Cầu Giấy Hà Nội.\"",
+      "expected": "[1]\nThe user currently lives in a rental apartment in Cau Giay district, Hanoi.\n0, 1\nENVIRONMENT",
+      "generated": "[1]\nThe user currently lives in a rented apartment in Cau Giay district, Hanoi.\n0, 1\nENVIRONMENT",
+      "passed": true,
+      "reason": "Valid structured block"
+    },
+    {
+      "test_idx": 24,
+      "input": "[TAG_VECTOR]: [0: \"hardware.keyboard.mechanical\", 1: \"environment.workspace\"]\n[USER_INPUT]: \"Góc học tập ở nhà của tao được bài trí với bàn phím cơ gõ switch linear êm ái.\"",
+      "expected": "[1]\nThe user equipped their workspace with a mechanical keyboard with linear switches.\n0, 1\nENVIRONMENT",
+      "generated": "[1]\nThe workspace of the user has a mechanical keyboard with linear switches.\n0, 1\nENVIRONMENT",
+      "passed": false,
+      "reason": "Block [1] summary does not start with 'The user': The workspace of the user has a mechanical keyboard with linear switches."
+    },
+    {
+      "test_idx": 25,
+      "input": "[TAG_VECTOR]: []\n[USER_INPUT]: \"Nếu sau này tao trúng số tiền lớn chắc tao sẽ dành một nửa để đi làm từ thiện giúp người nghèo.\"",
+      "expected": "NONE",
+      "generated": "NONE",
+      "passed": true,
+      "reason": "Correctly predicted NONE"
+    },
+    {
+      "test_idx": 26,
+      "input": "[TAG_VECTOR]: [0: \"preference.music.instrumental\", 1: \"lifestyle.habit\"]\n[USER_INPUT]: \"Tao có thói quen nghe nhạc không lời nhẹ nhàng mỗi khi ngồi học bài để giữ tinh thần minh mẫn.\"",
+      "expected": "[1]\nThe user maintains a habit of listening to instrumental music while studying.\n0, 1\nUSERDATA",
+      "generated": "[1]\nThe user maintains a habit of listening to instrumental music while studying.\n0, 1\nUSERDATA",
+      "passed": true,
+      "reason": "Valid structured block"
+    },
+    {
+      "test_idx": 27,
+      "input": "[TAG_VECTOR]: [0: \"project.neural_mesh\", 1: \"tech.lang.rust\", 2: \"tech.db.duckdb\"]\n[USER_INPUT]: \"Tao đang tích hợp thêm module cache DuckDB vào NeuralMesh để tối ưu hóa truy vấn API.\"",
+      "expected": "[1]\nThe user is refactoring the backend of NeuralMesh using Rust and DuckDB.\n0, 1, 2\nUSERDATA",
+      "generated": "[1]\nThe user is refactoring the backend of NeuralMesh using Rust and DuckDB.\n0, 1, 2\nUSERDATA",
+      "passed": true,
+      "reason": "Valid structured block"
+    },
+    {
+      "test_idx": 28,
+      "input": "[TAG_VECTOR]: [0: \"activity.running\"]\n[USER_INPUT]: \"Tao có thói quen chạy bộ năm cây số quanh hồ Tây vào mỗi sáng sớm để giữ tinh thần minh mẫn.\"",
+      "expected": "[1]\nThe user maintains a habit of running five kilometers around West Lake every early morning.\n0, habit.morning\nUSERDATA",
+      "generated": "[1]\nThe user maintains a habit of running five kilometers around West Lake every early morning.\n0, lifestyle.routine\nUSERDATA",
+      "passed": true,
+      "reason": "Valid structured block"
+    },
+    {
+      "test_idx": 29,
+      "input": "[TAG_VECTOR]: [0: \"tech.db.sqlite.wal\"]\n[USER_INPUT]: \"SQLite hỗ trợ cơ chế WAL mode giúp concurrent writes nhanh hơn nhiều so với database rollback journal.\"",
+      "expected": "[1]\nThe user notes that sQLite Write-Ahead Logging (WAL) mode enables high concurrency by separating readers from writers.\n0, tech.db.concurrency\nKNOWLEDGE",
+      "generated": "[1]\nThe user notes that SQLite achieves high concurrency through its WAL mode.\n0, tech.db.sqlite\nKNOWLEDGE",
+      "passed": true,
+      "reason": "Valid structured block"
+    },
+    {
+      "test_idx": 30,
+      "input": "[TAG_VECTOR]: [0: \"allergy.seafood\"]\n[USER_INPUT]: \"Bữa ăn của tao không được xuất hiện hải sản tôm cua ghẹ vì cơ thể tao hoàn toàn không tiếp nhận được.\"",
+      "expected": "[1]\nThe user strongly dislikes eating seafood including shrimp and crab.\n0, preference.dislike\nUSERDATA",
+      "generated": "[1]\nThe user strongly dislikes eating seafood including shrimp and crab.\n0, preference.dislike\nUSERDATA",
+      "passed": true,
+      "reason": "Valid structured block"
+    },
+    {
+      "test_idx": 31,
+      "input": "[TAG_VECTOR]: [0: \"hardware.furniture.ergonomic_chair\", 1: \"environment.workspace\"]\n[USER_INPUT]: \"Góc học tập ở nhà của tao được bài trí với chiếc ghế công thái học Herman Miller.\"",
+      "expected": "[1]\nThe user equipped their workspace with an ergonomic chair.\n0, 1\nENVIRONMENT",
+      "generated": "[1]\nThe user equipped their workspace with an ergonomic chair.\n0, 1\nENVIRONMENT",
+      "passed": true,
+      "reason": "Valid structured block"
+    },
+    {
+      "test_idx": 32,
+      "input": "[TAG_VECTOR]: [0: \"tech.db.sqlite.wal\"]\n[USER_INPUT]: \"J'utilise SQLite en mode WAL pour accélérer les écritures concurrentes de base de données.\"",
+      "expected": "[1]\nThe user notes that SQLite utilizes WAL mode to accelerate concurrent database writes.\n0, tech.db.sqlite\nKNOWLEDGE",
+      "generated": "[1]\nThe user notes that sqlite3 doesn't use WAL mode.\n0, tech.db.sqlite\nKNOWLEDGE",
+      "passed": true,
+      "reason": "Valid structured block"
+    },
+    {
+      "test_idx": 33,
+      "input": "[TAG_VECTOR]: []\n[USER_INPUT]: \"Nơi ở hiện nay của tao là phòng trọ nhỏ yên tĩnh ở quận 10 Thành phố Hồ Chí Minh, không gian ở đây tương đối thoáng đãng.\"",
+      "expected": "[1]\nThe user currently lives in a quiet rented room in District 10, Ho Chi Minh City.\nresidence.rental_room, location.hcmc\nENVIRONMENT",
+      "generated": "[1]\nThe user currently lives in a quiet rented room in District 10, Ho Chi Minh City.\nresidence.rental_room, location.hcmc\nENVIRONMENT",
+      "passed": true,
+      "reason": "Valid structured block"
+    },
+    {
+      "test_idx": 34,
+      "input": "[TAG_VECTOR]: [0: \"pet.cat.bong\"]\n[USER_INPUT]: \"Hôm qua tao vừa đưa mèo con tên Bông đi kiểm tra sức khỏe và tiêm phòng định kỳ tại phòng khám thú y.\"",
+      "expected": "[1]\nThe user cares for their kitten Bong and monitors their routine.\n0, pet.care.routine\nUSERDATA",
+      "generated": "[1]\nThe user cares for their kitten Bong and monitors their routine.\n0, pet.care.routine\nUSERDATA",
+      "passed": true,
+      "reason": "Valid structured block"
+    },
+    {
+      "test_idx": 35,
+      "input": "[TAG_VECTOR]: []\n[USER_INPUT]: \"Mày có nhớ hôm nọ tao bảo tao deploy backend project này bằng framework nào không bot?\"",
+      "expected": "NONE",
+      "generated": "NONE",
+      "passed": true,
+      "reason": "Correctly predicted NONE"
+    },
+    {
+      "test_idx": 36,
+      "input": "[TAG_VECTOR]: [0: \"schedule.deadline.thesis\"]\n[USER_INPUT]: \"Next Tuesday morning I have an important university examination in master's thesis defense.\"",
+      "expected": "[1]\nThe user has an upcoming university examination in master's thesis defense next Tuesday.\n0, schedule.academic\nUSERDATA",
+      "generated": "[1]\nThe user has an upcoming university examination in master's thesis defense next Tuesday.\n0, schedule.academic\nUSERDATA",
+      "passed": true,
+      "reason": "Valid structured block"
+    },
+    {
+      "test_idx": 37,
+      "input": "[TAG_VECTOR]: [0: \"project.ppa\", 1: \"tech.lang.python\"]\n[USER_INPUT]: \"Nhiều khi tao tự hỏi không biết vũ trụ bao la này có sự sống ngoài Trái Đất hay không nhỉ?\"",
+      "expected": "NONE",
+      "generated": "NONE",
+      "passed": true,
+      "reason": "Correctly predicted NONE"
+    },
+    {
+      "test_idx": 38,
+      "input": "[TAG_VECTOR]: [0: \"pet.cat.pixel\", 1: \"pet.care.routine\"]\n[USER_INPUT]: \"Bé cưng mèo Pixel ở nhà tao rất thích nằm ngủ cuộn tròn trên tấm đệm ấm cạnh cửa sổ.\"",
+      "expected": "[1]\nThe user cares for their cat Pixel and monitors their routine.\n0, 1\nUSERDATA",
+      "generated": "[1]\nThe user cares for their cat Pixel and monitors their routine.\n0, 1\nUSERDATA",
+      "passed": true,
+      "reason": "Valid structured block"
+    },
+    {
+      "test_idx": 39,
+      "input": "[TAG_VECTOR]: [0: \"project.ppa\", 1: \"tech.lang.python\"]\n[USER_INPUT]: \"Mày có nhớ hôm nọ tao bảo tao deploy backend project này bằng framework nào không bot?\"",
+      "expected": "NONE",
+      "generated": "NONE",
+      "passed": true,
+      "reason": "Correctly predicted NONE"
+    },
+    {
+      "test_idx": 40,
+      "input": "[TAG_VECTOR]: []\n[USER_INPUT]: \"Next Tuesday morning I have an important university examination in Linear Algebra.\"",
+      "expected": "[1]\nThe user has an upcoming university examination in Linear Algebra next Tuesday.\nschedule.exam.linear_algebra, schedule.academic\nUSERDATA",
+      "generated": "NONE",
+      "passed": false,
+      "reason": "False Negative: Expected blocks, got NONE"
+    },
+    {
+      "test_idx": 41,
+      "input": "[TAG_VECTOR]: []\n[USER_INPUT]: \"Chào buổi sáng người bạn ảo, hôm nay tâm trạng của mày thế nào rồi?\"",
+      "expected": "NONE",
+      "generated": "NONE",
+      "passed": true,
+      "reason": "Correctly predicted NONE"
+    },
+    {
+      "test_idx": 42,
+      "input": "[TAG_VECTOR]: [0: \"schedule.exam.physics\"]\n[USER_INPUT]: \"Lịch thi chính thức của môn Vật lý đại cương vừa được nhà trường công bố vào đầu tuần sau.\"",
+      "expected": "[1]\nThe user has an upcoming examination in General Physics.\n0, schedule.academic\nUSERDATA",
+      "generated": "[1]\nThe user has an upcoming examination in General Physics.\n0, schedule.academic\nUSERDATA",
+      "passed": true,
+      "reason": "Valid structured block"
+    },
+    {
+      "test_idx": 43,
+      "input": "[TAG_VECTOR]: [0: \"project.aerobot\"]\n[USER_INPUT]: \"Toàn bộ hệ thống backend của AeroBot đang được viết bằng framework Tokio trên nền TypeScript.\"",
+      "expected": "[1]\nThe user is refactoring the backend of AeroBot using TypeScript and ClickHouse.\n0, tech.lang.typescript, tech.db.clickhouse\nUSERDATA",
+      "generated": "[1]\nThe user is refactoring the backend of AeroBot using TypeScript and SQLite.\n0, tech.lang.typescript, tech.db.sqlite\nUSERDATA",
+      "passed": true,
+      "reason": "Valid structured block"
+    },
+    {
+      "test_idx": 44,
+      "input": "[TAG_VECTOR]: [0: \"preference.tea.chamomile\"]\n[USER_INPUT]: \"My favorite daily beverage is definitely warm chamomile tea with honey, which I enjoy every single afternoon.\"",
+      "expected": "[1]\nThe user habitually drinks warm chamomile tea with honey every afternoon.\n0, preference.likes\nUSERDATA",
+      "generated": "[1]\nThe user habitually drinks warm chamomile tea with honey every afternoon.\n0, preference.likes\nUSERDATA",
+      "passed": true,
+      "reason": "Valid structured block"
+    },
+    {
+      "test_idx": 45,
+      "input": "[TAG_VECTOR]: [0: \"project.ppa\", 1: \"hardware.gpu.rtx2050\", 2: \"environment.workstation\"]\n[USER_INPUT]: \"Over the past few weeks, I have been diligently architecting and implementing the high-throughput asynchronous core engine for Project PPA using modern clean architecture paradigms and comprehensive integration testing suites. In order to significantly accelerate local artificial intelligence model evaluations and benchmark offline workloads, I decided to upgrade my workstation hardware by installing an RTX 2050 4GB GPU along with high-speed cooling components into my main desktop setup.\"",
+      "expected": "[1]\nThe user is architecting the asynchronous engine for Project PPA.\n0\nUSERDATA\n[2]\nThe user upgraded their workstation by installing an RTX 2050 4GB GPU for offline workloads.\n1, 2\nENVIRONMENT",
+      "generated": "[1]\nThe user equipped their workstation with an RTX 2050 4GB GPU and high-speed cooling components.\n0, 1, 2\nENVIRONMENT",
+      "passed": true,
+      "reason": "Valid structured block"
+    },
+    {
+      "test_idx": 46,
+      "input": "[TAG_VECTOR]: [0: \"pet.cat.bong\"]\n[USER_INPUT]: \"Bé cưng mèo con tên Bông ở nhà tao rất thích nằm ngủ cuộn tròn trên tấm đệm ấm cạnh cửa sổ.\"",
+      "expected": "[1]\nThe user cares for their kitten Bong and monitors their routine.\n0, pet.care.routine\nUSERDATA",
+      "generated": "[1]\nThe user cares for their kitten Bong and monitors their routine.\n0, pet.care.routine\nUSERDATA",
+      "passed": true,
+      "reason": "Valid structured block"
+    },
+    {
+      "test_idx": 47,
+      "input": "[TAG_VECTOR]: []\n[USER_INPUT]: \"Chào buổi sáng người bạn ảo, hôm nay tâm trạng của mày thế nào rồi?\"",
+      "expected": "NONE",
+      "generated": "NONE",
+      "passed": true,
+      "reason": "Correctly predicted NONE"
+    },
+    {
+      "test_idx": 48,
+      "input": "[TAG_VECTOR]: [0: \"project.ppa\", 1: \"tech.lang.python\"]\n[USER_INPUT]: \"Tối ưu giúp tao câu lệnh SQL SELECT này với, đang bị slow query khi JOIN ba bảng lớn trên database.\"",
+      "expected": "NONE",
+      "generated": "NONE",
+      "passed": true,
+      "reason": "Correctly predicted NONE"
+    },
+    {
+      "test_idx": 49,
+      "input": "[TAG_VECTOR]: [0: \"tech.db.btree\", 1: \"tech.data_structure.tree\"]\n[USER_INPUT]: \"Cấu trúc chỉ mục B-tree của database engine giúp tối ưu hóa số lượng thao tác đọc ghi ổ đĩa đáng kể.\"",
+      "expected": "[1]\nThe user notes that b-tree index data structures minimize disk I/O operations through high fanout branching factor.\n0, 1\nKNOWLEDGE",
+      "generated": "[1]\nThe user notes that b-tree index data structures minimize disk I/O operations by storing frequent reads.\n0, 1\nKNOWLEDGE",
+      "passed": true,
+      "reason": "Valid structured block"
+    },
+    {
+      "test_idx": 50,
+      "input": "[TAG_VECTOR]: [0: \"schedule.exam.linear_algebra\", 1: \"schedule.academic\"]\n[USER_INPUT]: \"Lịch thi chính thức của môn Đại số tuyến tính vừa được nhà trường công bố vào đầu tuần sau.\"",
+      "expected": "[1]\nThe user has an upcoming examination in Linear Algebra.\n0, 1\nUSERDATA",
+      "generated": "[1]\nThe user has an upcoming examination in Linear Algebra.\n0, 1\nUSERDATA",
+      "passed": true,
+      "reason": "Valid structured block"
+    }
+  ]
+}

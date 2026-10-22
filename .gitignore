@@ -51,3 +51,6 @@ Memory/*/*.json
 Memory/self/journal/*.json
 !Memory/**/.gitkeep
 
+
+training/output_gatekeeper_qwen05b/merged/*.safetensors
+
