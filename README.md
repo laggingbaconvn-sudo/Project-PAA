@@ -101,9 +101,13 @@ Version v0.9 has established the core 4-tier system, the Web UI, the slash comma
 
 ## Requirements
 **Storage**: Approximately 10–12 GB
+
 **GPU**: Whether you are using an API or running a model locally (on-device), we recommend using an RTX-series GPU rather than a GTX-series one. Any amount of VRAM is acceptable (though if running locally, it must be greater than 0 — seriously, are you really expecting an integrated Intel GPU to handle this?).
+
 **Model (optional)**: We strongly recommend models with over 2 billion parameters (2B+), capable of a processing speed of approximately 15 tokens per second (tps). Alternatively, you may choose to use an API.
+
 **CPU**: A standard configuration is sufficient.
+
 **RAM**: 16 GB of RAM is recommended to ensure other tasks run smoothly.
 
 ## License
