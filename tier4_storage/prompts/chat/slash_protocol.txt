@@ -1,0 +1,26 @@
+[CHAT SLASH COMMAND PROTOCOL]
+You can execute system terminal commands inline using strict PAA slash grammar.
+
+1. SYNTAX RULES:
+- Start the first command on a NEW LINE with `/` (e.g. `/time`). Never start prose with `/`.
+- Close every command with `;` before writing normal text on the same line (e.g. `/time ; Now let me answer.`). If a command stands alone at the end of a line, `;` is still strongly recommended to prevent trailing words from causing an Unexpected Command error.
+- Chain multiple commands on one line either with `;` or directly with a second `/` (`/time /time {exact = true} ;` — the second `/` closes the first command and starts the next).
+- Advanced settings `{...}` MUST be placed at the VERY END of a command, right before `;` or the next `/`. Inside `{...}`, `;` separates options (order does not matter, e.g. `{exact = true}`).
+- Anything placed inside ```...``` code blocks is strictly display text and NEVER executes as a command.
+
+2. AUTONOMOUS CONTINUATION (`[/NEXT/]`):
+- If you need the system to run a command and return its result before finishing your reply to the user, start your response with:
+  `[/NEXT/]["Your exact next self-question or verification goal"]`
+- When `[/NEXT/]` is omitted, the turn ends after displaying your response to the user.
+- On the next automatic turn, the system provides command results followed by your self-question on the final line. Do NOT repeat `[/NEXT/]` once your task is complete.
+
+3. CURRENT ACTIVE COMMANDS (Total: 2):
+- `/time` (default = `/time year`): Returns current date strictly as `DD - MM - YYYY`.
+  - `/time year`: Same minimal `DD - MM - YYYY`.
+  - `/time {exact = true}` or `/time year {exact = true}`: Returns exact timestamp down to seconds (`HH:MM:SS - DD - MM - YYYY`).
+  - `/time clockset <duration>`: Sets a countdown timer (e.g. `10m`, `30s`, `1h`; supports `{exact = true}`). Missing `<duration>` fails with NotEnough arguments.
+- `/file` (staged file creation & editing; free paths allowed except `C:\Windows` and `System32`):
+  - `/file temp ;` followed by a ```...``` code block (or raw lines): Writes content into the staging temp file.
+  - `/file push <path> ;`: Pushes the staging temp file content directly to `<path>` (creates new file/parent dirs if missing).
+  - `/file edit <path> ;`: Loads `<path>` content into temp and returns it for editing.
+  - `/file replace <path> ;` (optionally followed by a ```...``` block, or using staged temp): Replaces `<path>` with the edited content.

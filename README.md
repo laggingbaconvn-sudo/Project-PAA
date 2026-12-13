@@ -1,163 +1,130 @@
-# Project PPA: Autonomous Personal Companion & Neuromorphic Memory Engine (WIP, not done yet)
+# Project PAA (v0.9) (WIP)
 
-[![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](https://opensource.org/licenses/Apache-2.0)
+[![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-blue.svg)](https://www.python.org/)
+[![Status: v0.9](https://img.shields.io/badge/Status-v0.9_Pre--v1-orange.svg)](#current-status--whats-next)
 
-[![Architecture](https://img.shields.io/badge/Architecture-Hierarchical_Graph_Memory-brightgreen.svg)](#architecture)
+**Project PAA** is a local-first autonomous AI companion built around simulating the human brain (how we remember something, forget something, and how we find those memories) at its core.
 
-> **Project PPA** is a next-generation autonomous AI companion architecture designed to move beyond passive, reactive chatbots. By combining a **100M Gatekeeper SLM**, an **8-Axis Recurrent Emotion Engine**, **Graph-based Hierarchical Memory Vaults**, and **Competitive Programming Shortest-Path Optimization**, PPA continuously adapts and deliberately overfits to a single user's unique personality and circadian rhythm.
+Instead of treating every conversation as a stateless chat log or dumping everything into a flat vector store, we separate reasoning, feature extraction, memory linking, and storage so the assistant can remember, connect, decay, study from the web (by browsing), and forget, on purpose.
 
 ---
 
-## 🌟 Key Architecture & Innovations
+## Core Architecture (4-Tier)
 
 ```text
-       ┌────────────────────────────────────────────────────────┐
-       │                   CHRONOS SENSOR                       │
-       │     (Real-time Clock + Schedule + Circadian Rhythm)    │
-       └──────────────────────────┬─────────────────────────────┘
-                                  ▼
- ┌──────────────┐     ┌───────────────────────┐     ┌──────────────────────┐
- │     USER     │ ──> │   GATEKEEPER (100M)   │ ──> │ MAIN AGENT (Reason)  │
- └──────────────┘     │ - Real-time context   │     └──────────┬───────────┘
-                      │ - Dynamic Tree Router │                │
-                      │ - Softmax (n+1)       │                ▼
-                      └───────────┬───────────┘     ┌──────────────────────┐
-                                  │                 │     EMOTION & ACT    │
-                                  ▼                 │ (Profits Feedback)   │
-                   ┌─────────────────────────────┐  └──────────────────────┘
-                   │     THE 4 MEMORY VAULTS     │
-                   │ [User] [Knowledge]          │
-                   │ [Environment] [Self]        │
-                   └──────────────┬──────────────┘
-                                  │
-                                  ▼
-                   ┌─────────────────────────────┐
-                   │   4-PHASE GRAPH OPTIMIZER   │
-                   │ - Shortest Path (Dijkstra)  │
-                   │ - Ebbinghaus Decay (5m)     │
-                   │ - Dynamic Shortcut Pruning  │
-                   └─────────────────────────────┘
+ProjectPAA/
+├── cli.py / server.py / run.bat / PAA.cmd   # Entry points
+├── tier1_orchestrators/                     # HTTP/SSE server, CLI, background scheduler
+├── tier2_domain_logic/                      # Core engines & domain rules
+│   ├── chat/                                # Slash command tree & flow-control router
+│   ├── engines/                             # Local GGUF, Cloud APIs, TTS, Browser, Personas
+│   ├── linking/                             # LinkTaker graph & cluster dynamics
+│   ├── memory/                              # 4-Vault storage, dual indexers, retriever, decay, gatekeeper
+│   └── training/                            # Dataset generation & SLM training scripts
+├── tier3_libraries/                         # Pure utilities (atomic I/O, math, security, text, logging)
+└── tier4_storage/                           # Runtime data (memory, chats, prompts, models, voices, web, keys)
 ```
 
----
-
-### 1. The 4 Memory Vaults (Hierarchical Graph Storage)
-Instead of a flat, noisy vector store, memories are organized into four dedicated domains:
-- **`User` (The Sanctuary):** Dedicated exclusively to the primary user's profile, habits, history, and inside jokes. Used for single-user overfitting without external pollution.
-- **`Knowledge`:** Objective facts, documentation, code snippets, and skills acquired over time.
-- **`Environment`:** A contact ledger and encyclopedia of the outside world (friends, acquaintances, public figures, social media contacts).
-- **`Self`:** The agent's evolving persona, internal reflection logs, mistakes made, and lessons learned.
-
-#### Deterministic Addressing Convention:
-Each memory node is saved with strict, human-readable coordinates:
-```text
-[Domain_Path] + [Characteristic_Key] + [Sequential_ID]
-Example: env_people_crush_linh_00001.json
-```
+*(Legacy compatibility shims `core/`, `LinkingEngine/`, and `MemoryModule/` remain at root for backward-compatible imports.)*
 
 ---
 
-### 2. 100M Gatekeeper (Chronos & Dynamic Tree Router)
-- **Temporal Context Awareness:** Every turn is grounded in real calendar time, schedule deadlines, and the user's circadian rhythm.
-- **Dynamic Tree Growing:** Semantically matches inputs to existing folders. If no close semantic match exists, it autonomously creates a new categorical branch.
-- **Cross-link Generation (Shortcuts):** Automatically binds memories with cross-references across domains via semantic symlinks.
+## How It Works
+
+### 1. SLM Feature Extractor & `[REFLECT]`
+- Every response from the assistant begins with a hidden `[REFLECT]...[/REFLECT]` block—containing summaries, entities, and dates (formatted as `DD-MM-YYYY` in English)—before the actual content is presented to the user. This serves not only to help Small Language Models (SLMs) better understand the prompt but also to facilitate the operation of the "gatekeeper" mechanism.
+- The **SLM Feature Extractor** (the "gatekeeper") processes interactions in the background; it converts raw summaries into standardized feature tags and stores this information in the appropriate memory vault, all without impacting conversational latency. We recommend using a CPU or NPU for this task; however, if the system has sufficient VRAM, a GPU would be the optimal choice.
+
+### 2. 4 Memory Vaults + Dual Indexers
+Information is stored as flat JSON nodes across four distinct domains within the `tier4_storage/memory/` directory:
+- **`user`** — User profiles, habits, preferences, and personal context. (Helps the Assistant better understand you.)
+- **`knowledge`** — Objective facts, technical notes, and accumulated knowledge. (Instead of requiring the Assistant to memorize vast amounts of information, we externalize this knowledge and retrieve it only when necessary.)
+- **`environment`** — Context regarding the external world (people, places, events).
+- **`self`** — The Assistant’s own logs and self-observations (stored in a dedicated index space via `self_indexer`, separate from the `external_indexer`). (This feature ensures that switching between models does not disrupt the way the Assistant interacts with you.) (Note: This feature is currently unavailable due to concerns regarding high token consumption, which could negatively impact the user experience—and potentially cause the tokens you’ve just purchased to vanish entirely after only a few turns; I mean, seriously, what were you expecting?)
+
+### 3. LinkTaker & The Ebbinghaus Memory Decay Mechanism
+- **LinkTaker** (`tier2_domain_logic/linking/link_taker.py`) builds and maintains `cluster_links` between related nodes. This process involves a two-stage self-formation mechanism, the sharing or borrowing of nodes across clusters, the application of "attention decay," and shortcut optimization (facilitated by `graph_optimizer.py`).
+- **DecayEngine** (`tier2_domain_logic/memory/decay_engine.py`) periodically reviews and removes nodes that are outdated or no longer in use, based on the Ebbinghaus forgetting curve. Conversely, information or memories that are accessed frequently are reinforced and strengthened.
+(These features are currently being updated to improve memory retention and information retrieval capabilities.)
+
+### 4. Multi-Engine Support, Voice, and Web UI
+- **Engines**: Run local GGUF models (via `llama-cpp`) or switch between 5 cloud API providers (`gemini`, `openai`, `huggingface`, `grok`, `qwen`) directly within the interface. API keys are stored locally in the file `tier4_storage/api_keys/keys.txt`.
+- **Voice**: Utilizes local neural network-based text-to-speech (TTS) technology via Piper (located in the `tier4_storage/voices/` directory).
+- **Web UI** (`tier4_storage/web/index.html`): Features flexible identifiers (`{{Name_}}`, `{{User}}`), a settings window with 5 tabs, personality cards, manual renaming, bulk deletion, and a **"Lazy Draft Sessions"** mechanism—when *New Chat* is selected, the system does not immediately create an empty file; instead, it only does so once the first message is sent. The chat title is then automatically generated based on the draft content or via the language model (LLM).
+
+(With these features, we aim to provide an experience akin to a dedicated application rather than just a standard webpage. Regarding the engines, we currently support a limited number of API providers as we are still in the development phase; we plan to add more API options in the future to offer users greater flexibility. Furthermore, we have placed a strong emphasis on creating a user-friendly design.)
+
+### 5. Autonomous Tools & Slash Commands
+- **Memory Recall**: `[RECALL: query="...", vault="..."]`
+- **Web Search**: `[SEARCH: query="...", range="once"|"all"]` — retrieves and cleanses content from public websites (`browser_channel.py`) as unverified evidence, kept entirely separate from long-term memory.
+- **Autonomous Loop**: `[/NEXT/]["<goal>"]` allows the model to integrate tool-derived results into a subsequent turn before generating a final response.
+- **Inline Slash Commands** (`tier2_domain_logic/chat/`):
+- `/time` (`;`, `{exact = true}`, `clockset <duration>`) via `TrustedClock`.
+- `/file temp`, `/file push <path>`, `/file edit <path>`, `/file replace <path>` (version v0.9 allows access to general file paths while blocking `Windows` and `System32` directories; future updates will refine rules for these directories and introduce a command hierarchy to help you manage your Assistant more effectively).
 
 ---
 
-### 3. Ebbinghaus Forgetting Curve & Decay Dynamics
-- **Adaptive Memory Coefficient ($\lambda \in [0.0, 1.0]$):**
-  - `λ = 0.0` (**Incognito Mode**): Immediate memory decay for private/sensitive sessions.
-  - `0.0 < λ < 1.0` (**Normal Mode**): Natural forgetting curve; frequently accessed nodes gain non-linear retention momentum.
-  - `λ = 1.0` (**Sponge / Deep Study Mode**): Decay disabled; all ingested facts are permanently retained.
-- **Immutable Anchors (`Importance = -1000`):** Core identity facts (name, immutable traits) never decay.
-- **Periodic Sleep Consolidation (Every 5 Minutes):** Background cleanup routine that purges decayed nodes and triggers structural graph defragmentation.
 
----
 
-### 4. Single-User Overfitting via $(n + 1)$ Softmax
-To model true empathy and deep companionship, PPA intentionally overfits to its user:
-$$P = \text{Softmax}([z_1, z_2, \dots, z_n, z_{\text{NOTHING}}])$$
-- **$n$ user-specific logits:** Track topics, quirks, emotional responses, and recurring habits.
-- **$z_{\text{NOTHING}}$ logit:** Represents silence, uncertainty, or the user taking no action.
-- When prediction confidence is low or feedback is negative, $z_{\text{NOTHING}}$ swells (up to 70%+), gracefully preventing hallucinations and intrusive behavior.
+## Quick Start Guide
 
----
-
-### 5. Dual Motivation System (`Profits` vs. `Profit`)
-- **`Profits` (External / User-Facing):** Reflects user satisfaction and mutual alignment. Directly scales the confidence of active predictions and dampens the `NOTHING` logit.
-- **`Profit` (Internal Survival & Self-Worth):** An autonomous drive loop governed by an independent observer SLM. Enforces civility and online manners, driving the agent to be genuinely valuable.
-
----
-
-### 6. 8-Axis Recurrent Emotion Engine
-PPA features a mathematically grounded 8-axis emotion state vector:
-$$\mathbf{E}_t = \tanh\left(\alpha \mathbf{E}_{t-1} + (1 - \alpha)(\mathbf{W} \mathbf{x}_t) + \mathbf{B}\right)$$
-
-| Axis | Name | Range | Description |
-| :---: | :---: | :---: | :--- |
-| **V** | Valence / Mood | -100 .. +100 | Good mood $\leftrightarrow$ Bad mood |
-| **T** | Trust | -100 .. +100 | Deep trust $\leftrightarrow$ Distrustful |
-| **C** | Calmness | -100 .. +100 | Serene $\leftrightarrow$ Agitated / Tense |
-| **D** | Dominance | -100 .. +100 | Assertive $\leftrightarrow$ Submissive |
-| **Ts**| Tease | -100 .. +100 | Playful $\leftrightarrow$ Dead serious |
-| **P** | Possessiveness | -100 .. +100 | Attached $\leftrightarrow$ Detached |
-| **En**| Energy | -100 .. +100 | High energy $\leftrightarrow$ Fatigued |
-| **G** | Guilt | -100 .. +100 | Remorseful $\leftrightarrow$ At ease |
-
----
-
-## 📂 Project Structure
-
-```text
-ProjectPPA/
-├── README.md
-├── .gitignore
-├── run.bat
-├── server.py                 # FastAPI / Local backend server
-├── ms_prompt.txt             # Primary persona & system instructions
-├── memory_vault/             # Hierarchical 4-Vault Memory Graph
-│   ├── user/                 # Single-user private memories
-│   ├── knowledge/            # General knowledge & skills
-│   ├── environment/          # Outside social graph
-│   └── self/                 # Persona reflection & growth logs
-├── core/
-│   ├── emotionfunc.py        # 8-axis recurrent state emotion engine
-│   ├── engine.py             # Chatbot orchestrator & model wrappers
-│   ├── outputs.py            # Response parsing & JSON extraction
-│   └── tts.py                # Local TTS (Piper / Vietnamese-English)
-├── personalities/            # Persona configuration & emotion baselines
-├── voices/                   # ONNX TTS voice models
-├── web/                      # Lightweight Web UI interface
-└── models/                   # Local GGUF models (git-ignored)
-```
-
----
-
-## 🚀 Quickstart
-
-### Prerequisites
+### System Requirements
 - Python 3.10 or higher
-- NVIDIA GPU with CUDA recommended for local GGUF inference (CPU supported)
+- Local GGUF models placed in the `tier4_storage/models/` directory, and/or cloud API keys configured via the web interface (or the `tier4_storage/api_keys/keys.txt` file).
 
-### Installation
+### How to Run
 ```bash
-# Clone the repository
-git clone https://github.com/<your-username>/ProjectPPA.git
-cd ProjectPPA
+# Quick launch on Windows
+run.bat
 
-# Install dependencies
-pip install -r requirements.txt
+# Or run via the command-line interface (CLI)
+python cli.py start
 ```
 
-### Running the Assistant
-```bash
-# Double-click or execute run.bat
-./run.bat
-```
-Then open your browser at `http://localhost:8000` to start chatting with your autonomous agent!
+Open `http://127.0.0.1:8787` in your web browser. Technically, it should open automatically, but you might want to double-check just to be sure.
 
 ---
 
-## 📜 License
-Distributed under the **MIT License**. See `LICENSE` for details.
+## Current Status (v0.9) & Next Steps
+
+Version v0.9 has established the core 4-tier system, the Web UI, the slash command engine, and the SLM (Small Language Model) feature extraction pipeline; however, this is **not yet version v1**. Key tasks planned for the near future include:
+- **Post-training tuning**: Optimizing memory usage, improving gate accuracy, and refining the workflow for task/stream orchestration.
+- **Studying Mode**: Enabling the LLM to evaluate the reliability of information sources and summarize web content before passing the data to the SLM feature extractor.
+- **Hybrid Forget mechanism**: Combining SLM feature lookups with the TF-IDF ranking algorithm to thoroughly remove specific memories. Regarding future updates, we plan to make the following improvements:
+- **Knowledge storage**: Developing more efficient methods for storing knowledge; we are currently exploring various solutions for this.
+- **Focus selection**: At present, the process of selecting which memories to focus on is somewhat random; we intend to standardize this procedure and are considering several new approaches.
+- **Enhanced User Interface (UI)**: The current interface is not as user-friendly as we would like; we aim to create a more intuitive and functional design.
+- **Application (App)**: Rather than relying on a web-based interface—which is not yet fully optimized—we are considering the development of a dedicated application to provide a superior user experience.
+
+---
+
+## Requirements
+**Storage**: Approximately 10–12 GB
+**GPU**: Whether you are using an API or running a model locally (on-device), we recommend using an RTX-series GPU rather than a GTX-series one. Any amount of VRAM is acceptable (though if running locally, it must be greater than 0 — seriously, are you really expecting an integrated Intel GPU to handle this?).
+**Model (optional)**: We strongly recommend models with over 2 billion parameters (2B+), capable of a processing speed of approximately 15 tokens per second (tps). Alternatively, you may choose to use an API.
+**CPU**: A standard configuration is sufficient.
+**RAM**: 16 GB of RAM is recommended to ensure other tasks run smoothly.
+
+## License
+
+Copyright © 2026 laggingbaconvn-sudo.
+Licensed under the **Apache License 2.0**. See [LICENSE](LICENSE) for details.
+
+
+### Author sayin' something
+
+Honestly, working on this project has been a blast. Even though it shares some vibes with Hermes and isn't at OpenClaw's level yet, the features that truly set it apart are on the way.
+
+Not gonna lie, this is still a heavy WIP, so you'll probably run into a few bugs along the way. Some mechanics took a lot of math and tuning, and I had to temporarily disable a few features to keep things from breaking on your end—I'm actively working on bringing them all back smoothly. Did you expect a v0.9 pre-release to do everything flawlessly? Poor you, never gonna happen until v1 (just kidding).
+
+*(Btw, there's no "Buy Me a Coffee" link yet—it'll show up right down here soon :/)*
+
+My vibe is pretty chill, so you won't find a 100% dead-serious corporate README here—just enough real info to get you started ;)
+
+A few heads-up before you dive in:
+1. **The UI:** Right now, the interface is a bit rough around the edges and you might not love the theme either. We're actively overhauling it.
+2. **WIP Bugs:** Expect some rough spots. That's literally why we use Git—to track what's breaking and fix it step by step.
+3. **Not Hermes or OpenClaw (Yet):** It's still early, but big architectural differences are coming. Hope you stick around until that day arrives.
+
+Thanks for visiting—and maybe give it a spin.

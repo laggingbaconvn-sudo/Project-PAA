@@ -1,61 +1,147 @@
-# Byte-compiled / optimized / DLL files
+# =====================================================================
+# Project PPA — 4-Tier Architecture Comprehensive .gitignore
+# =====================================================================
+# ARCHITECTURAL RULES (PPA Tiered Architecture Manifesto):
+# 1. BASE CODE & CONFIGS:
+#    - Tier 1: tier1_orchestrators/ (HTTP server, CLI, background loops)
+#    - Tier 2: tier2_domain_logic/ (linking, memory, engines, training)
+#    - Tier 3: tier3_libraries/ (io_utils, math_utils, text_utils, security_utils, logging_utils)
+#    - Tests: tests/ (automated inter-tier test suites)
+#    - Root Delegators: cli.py, server.py, run.bat, ppa.cmd, README.md, LICENSE
+#    - Seed Templates: tier4_storage/prompts/
+#    All above base components MUST be tracked in git.
+# 2. PASSIVE STORAGE & USER DATA ISOLATION:
+#    - Tier 4: tier4_storage/ (passive storage vault)
+#    - User memories, chat histories, dynamic state/caches, API keys, and large AI model
+#      weights (>100MB) MUST be 100% ignored.
+#    - All directory placeholder .gitkeep files MUST be preserved.
+# =====================================================================
+
+# ---------------------------------------------------------------------
+# 1. Byte-compiled / Optimized Python Files & Build Artifacts
+# ---------------------------------------------------------------------
 __pycache__/
 *.py[cod]
 *$py.class
+*.so
 
-# Large AI Model Weights (GGUF, ONNX models > 100MB, PyTorch checkpoints)
-models/*.gguf
-models/*.bin
-models/*.safetensors
-*.gguf
-
-# Audio test outputs & voice recordings
-*.wav
-*.mp3
-data/*.wav
-
-# Environment variables & secrets
-.env
-.env.local
-*.key
-*.token
-
-# Virtual environment
+# ---------------------------------------------------------------------
+# 2. Virtual Environments & IDE Artifacts
+# ---------------------------------------------------------------------
 venv/
 .venv/
 env/
-
-# IDE & OS files
+.env/
 .vscode/
 .idea/
 *.swp
 Thumbs.db
 [Dd]esktop.ini
 
-# Logs & Backups
+# ---------------------------------------------------------------------
+# 3. Large AI Model Weights & Checkpoints (Tier 4 & Legacy)
+# ---------------------------------------------------------------------
+tier4_storage/models/*.gguf
+tier4_storage/models/**/*.gguf
+tier4_storage/models/*.bin
+tier4_storage/models/**/*.bin
+tier4_storage/models/*.safetensors
+tier4_storage/models/**/*.safetensors
+tier4_storage/models/gatekeeper_lora/**/*.safetensors
+tier4_storage/models/gatekeeper_lora/**/*.bin
+models/*.gguf
+models/**/*.gguf
+models/*.bin
+models/**/*.bin
+models/*.safetensors
+models/**/*.safetensors
+*.gguf
+*.safetensors
+training/output_gatekeeper_qwen05b/**/*.safetensors
+training/output_gatekeeper_qwen05b/**/*.bin
+
+# ---------------------------------------------------------------------
+# 4. Audio Test Outputs & Voice Recordings (Tier 4 & Legacy)
+# ---------------------------------------------------------------------
+tier4_storage/voices/*.wav
+tier4_storage/voices/*.mp3
+tier4_storage/data/*.wav
+tier4_storage/data/*.mp3
+data/*.wav
+data/*.mp3
+*.wav
+*.mp3
+
+# ---------------------------------------------------------------------
+# 5. Environment Variables & Secrets (API Keys, Tokens)
+# ---------------------------------------------------------------------
+.env
+.env.*
+*.key
+*.token
+tier4_storage/api_keys/keys.txt
+tier4_storage/api_keys/*.key
+tier4_storage/data/api_keys.txt
+tier4_storage/data/api_config.json
+/[Aa][Pp][Ii] [Kk][Ee][Yy]/
+/[Aa][Pp][Ii]_[Kk][Ee][Yy]s/
+/[Aa][Pp][Ii]_[Kk][Ee][Yy]/
+/API_keys/
+/api_keys/
+/API_key/
+/api_key/
+/keys/
+keys.txt
+api_keys.txt
+data/api_keys.txt
+data/api_config.json
+
+# ---------------------------------------------------------------------
+# 6. Logs & Backups
+# ---------------------------------------------------------------------
 *.log
 launcher-run*.log
+*.tmp*
 *.bak*
 *.bak-*
+backup/*
+.backup/*
+!backup/.gitkeep
+!.backup/.gitkeep
 
-
-# Personal conversation sessions & memory vaults
-chats/*.json
-!chats/.gitkeep
-data/clock_state.json
-data/active_context.json
-data/feature_index.json
-data/features.json
-data/self_feature_index.json
-data/self_features.json
-data/aliases.json
-data/self_aliases.json
-data/recent_focused.json
-data/test_*.json
+# ---------------------------------------------------------------------
+# 7. User Neuromorphic Memory Vaults (Tier 4 & Legacy)
+# ---------------------------------------------------------------------
+tier4_storage/memory/*/*.json
+tier4_storage/memory/self/journal/*.json
+!tier4_storage/memory/**/.gitkeep
 Memory/*/*.json
 Memory/self/journal/*.json
 !Memory/**/.gitkeep
 
+# ---------------------------------------------------------------------
+# 8. User Chat Session Histories (Tier 4 & Legacy)
+# ---------------------------------------------------------------------
+tier4_storage/chats/*.json
+!tier4_storage/chats/.gitkeep
+chats/*.json
+!chats/.gitkeep
 
-training/output_gatekeeper_qwen05b/merged/*.safetensors
+# ---------------------------------------------------------------------
+# 9. Dynamic Data, State & Feature Caches in data/ (Tier 4 & Legacy)
+# ---------------------------------------------------------------------
+tier4_storage/data/*.json
+tier4_storage/data/*.log
+!tier4_storage/data/.gitkeep
+data/*.json
+data/*.log
+!data/.gitkeep
 
+# ---------------------------------------------------------------------
+# 10. Personalities & Graphify Output
+# ---------------------------------------------------------------------
+tier4_storage/personalities/*/
+tier4_storage/personalities/active.json
+personalities/*/
+personalities/active.json
+graphify-out/

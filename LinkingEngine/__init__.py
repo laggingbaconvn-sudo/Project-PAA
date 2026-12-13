@@ -1,28 +1,16 @@
 # -*- coding: utf-8 -*-
-"""
-LinkingEngine — Independent System Linking Framework for Antigravity Memory Graph
+"""LinkingEngine backward compatibility package."""
+import tier2_domain_logic.linking as _impl
 
-Cung cấp:
-- LinkTaker: Bộ khung tự động tìm và chọn Focused node cấp System.
-- linktaker: Singleton instance được khởi tạo sẵn (take, link, autolink, findlink, delete).
-- LinkingError: Lỗi nghiệp vụ đồ thị liên kết.
-"""
+LinkTaker = _impl.LinkTaker
+linktaker = _impl.linktaker
+LinkingError = _impl.LinkingError
+RequiredFocusedNodeError = _impl.RequiredFocusedNodeError
+CrossDomainUsurpationError = _impl.CrossDomainUsurpationError
+NodeNotFoundError = _impl.NodeNotFoundError
+StorageLinkingError = _impl.StorageLinkingError
+LockedNodeError = _impl.LockedNodeError
+LockedNodeUsurpationError = _impl.LockedNodeUsurpationError
+MITOSIS_THRESHOLD = _impl.MITOSIS_THRESHOLD
 
-from .exceptions import (
-    LinkingError,
-    RequiredFocusedNodeError,
-    CrossDomainUsurpationError,
-    NodeNotFoundError,
-    StorageLinkingError,
-)
-from .link_taker import LinkTaker, linktaker
-
-__all__ = [
-    "LinkTaker",
-    "linktaker",
-    "LinkingError",
-    "RequiredFocusedNodeError",
-    "CrossDomainUsurpationError",
-    "NodeNotFoundError",
-    "StorageLinkingError",
-]
+__all__ = _impl.__all__

@@ -1,0 +1,782 @@
+{
+  "final_safetensors": "C:\\AIProject\\AItrains\\checkpoints\\vgfp_final\\vgfp_54m_fp16.safetensors",
+  "size_mb": 107.1,
+  "export_metadata": {
+    "model_name": "VGFP-54M",
+    "dtype": "float16",
+    "selection_policy": "highest_accuracy_not_lowest_loss",
+    "stage1_peak_step": "2260",
+    "stage1_recall1_pct": "75.87",
+    "stage1_recall5_pct": "93.88",
+    "stage2_winner_ckpt": "backup_step_00690.safetensors",
+    "stage2_exact_name_pct": "60.245",
+    "stage2_tok_acc_pct": "79.618",
+    "stage2_void_clean_pct": "100.0",
+    "stage2_val_loss": "1.08164",
+    "anchor_index_0": "new-word=[0.125]*64"
+  },
+  "stage1_peak_accuracy": {
+    "step": 2260,
+    "tag": "EVAL",
+    "lr": 3.3e-05,
+    "train_loss": 1.2934,
+    "val_loss": 1.1824,
+    "gap": -0.1111,
+    "val_con": 0.8943,
+    "val_void": 0.247,
+    "val_dist": 0.129,
+    "val_anc": 0.035,
+    "recall1": 75.87,
+    "recall5": 93.88,
+    "void_clean_pct": 100.0,
+    "probe_hits": "9/9",
+    "probe_trap_leaks": 0,
+    "probes": {
+      "School_Ex": "User,school,study,math",
+      "Jensen_NoDot": "Jensen Huang,CEO,Nvidia",
+      "Claude_Code": "AI,Claude,coding,analyses",
+      "Void_Chat": "<VOID>"
+    },
+    "grad_norm": 3.041,
+    "vram_gb": 1.24,
+    "elapsed_s": 3910.6
+  },
+  "stage2_all_candidates_ranked_by_accuracy": [
+    {
+      "ckpt": "C:\\AIProject\\AItrains\\checkpoints\\vgfp_stage2_copy\\backups\\backup_step_00690.safetensors",
+      "name": "backup_step_00690.safetensors",
+      "val_loss": 1.08164,
+      "tok_acc": 79.618,
+      "exact_name_pct": 60.245,
+      "pos_emit_pct": 91.902,
+      "void_clean_pct": 100.0,
+      "probe_hits": 8,
+      "probe_total": 9,
+      "probes": {
+        "School_Ex": [
+          "User",
+          "school",
+          "math"
+        ],
+        "Jensen_NoDot": [
+          "Nvidia",
+          "CEO",
+          "best CE",
+          "Jensen Huang"
+        ],
+        "Claude_Code": [
+          "coding",
+          "Claude",
+          "AI"
+        ],
+        "Void_Chat": []
+      },
+      "frozen_drift": 0.0
+    },
+    {
+      "ckpt": "C:\\AIProject\\AItrains\\checkpoints\\vgfp_stage2_copy\\milestone_step_00700.safetensors",
+      "name": "milestone_step_00700.safetensors",
+      "val_loss": 1.07989,
+      "tok_acc": 79.5,
+      "exact_name_pct": 60.19,
+      "pos_emit_pct": 92.418,
+      "void_clean_pct": 100.0,
+      "probe_hits": 8,
+      "probe_total": 9,
+      "probes": {
+        "School_Ex": [
+          "User",
+          "school",
+          "math"
+        ],
+        "Jensen_NoDot": [
+          "Nvidia",
+          "CEO",
+          "Jensen Huang"
+        ],
+        "Claude_Code": [
+          "coding",
+          "Claude",
+          "AI"
+        ],
+        "Void_Chat": []
+      },
+      "frozen_drift": 0.0
+    },
+    {
+      "ckpt": "C:\\AIProject\\AItrains\\checkpoints\\vgfp_stage2_copy\\best_stage2.safetensors",
+      "name": "best_stage2.safetensors",
+      "val_loss": 1.07989,
+      "tok_acc": 79.5,
+      "exact_name_pct": 60.19,
+      "pos_emit_pct": 92.418,
+      "void_clean_pct": 100.0,
+      "probe_hits": 8,
+      "probe_total": 9,
+      "probes": {
+        "School_Ex": [
+          "User",
+          "school",
+          "math"
+        ],
+        "Jensen_NoDot": [
+          "Nvidia",
+          "CEO",
+          "Jensen Huang"
+        ],
+        "Claude_Code": [
+          "coding",
+          "Claude",
+          "AI"
+        ],
+        "Void_Chat": []
+      },
+      "frozen_drift": 0.0
+    },
+    {
+      "ckpt": "C:\\AIProject\\AItrains\\checkpoints\\vgfp_stage2_copy\\backups\\backup_step_00680.safetensors",
+      "name": "backup_step_00680.safetensors",
+      "val_loss": 1.08335,
+      "tok_acc": 79.482,
+      "exact_name_pct": 60.109,
+      "pos_emit_pct": 91.685,
+      "void_clean_pct": 100.0,
+      "probe_hits": 8,
+      "probe_total": 9,
+      "probes": {
+        "School_Ex": [
+          "User",
+          "school",
+          "math"
+        ],
+        "Jensen_NoDot": [
+          "Nvidia",
+          "CEO",
+          "best CE",
+          "Jensen Huang"
+        ],
+        "Claude_Code": [
+          "coding",
+          "Claude",
+          "AI"
+        ],
+        "Void_Chat": []
+      },
+      "frozen_drift": 0.0
+    },
+    {
+      "ckpt": "C:\\AIProject\\AItrains\\checkpoints\\vgfp_stage2_copy\\backups\\backup_step_00670.safetensors",
+      "name": "backup_step_00670.safetensors",
+      "val_loss": 1.08354,
+      "tok_acc": 79.4,
+      "exact_name_pct": 60.027,
+      "pos_emit_pct": 91.685,
+      "void_clean_pct": 100.0,
+      "probe_hits": 7,
+      "probe_total": 9,
+      "probes": {
+        "School_Ex": [
+          "User",
+          "school",
+          "math"
+        ],
+        "Jensen_NoDot": [
+          "Nvidia",
+          "CEO",
+          "best CE",
+          "Jensen"
+        ],
+        "Claude_Code": [
+          "coding",
+          "Claude",
+          "AI"
+        ],
+        "Void_Chat": []
+      },
+      "frozen_drift": 0.0
+    },
+    {
+      "ckpt": "C:\\AIProject\\AItrains\\checkpoints\\vgfp_stage2_copy\\backups\\backup_step_00660.safetensors",
+      "name": "backup_step_00660.safetensors",
+      "val_loss": 1.08252,
+      "tok_acc": 79.427,
+      "exact_name_pct": 60.0,
+      "pos_emit_pct": 91.793,
+      "void_clean_pct": 100.0,
+      "probe_hits": 8,
+      "probe_total": 9,
+      "probes": {
+        "School_Ex": [
+          "User",
+          "school",
+          "math"
+        ],
+        "Jensen_NoDot": [
+          "Nvidia",
+          "CEO",
+          "best CE",
+          "Jensen Huang"
+        ],
+        "Claude_Code": [
+          "coding",
+          "Claude",
+          "AI"
+        ],
+        "Void_Chat": []
+      },
+      "frozen_drift": 0.0
+    },
+    {
+      "ckpt": "C:\\AIProject\\AItrains\\checkpoints\\vgfp_stage2_copy\\backups\\backup_step_00610.safetensors",
+      "name": "backup_step_00610.safetensors",
+      "val_loss": 1.08936,
+      "tok_acc": 79.264,
+      "exact_name_pct": 60.0,
+      "pos_emit_pct": 92.31,
+      "void_clean_pct": 100.0,
+      "probe_hits": 7,
+      "probe_total": 9,
+      "probes": {
+        "School_Ex": [
+          "User",
+          "school",
+          "math"
+        ],
+        "Jensen_NoDot": [
+          "Nvidia",
+          "CEO",
+          "best CE",
+          "Jensen Huang"
+        ],
+        "Claude_Code": [
+          "coding",
+          "Claude is",
+          "AI"
+        ],
+        "Void_Chat": []
+      },
+      "frozen_drift": 0.0
+    },
+    {
+      "ckpt": "C:\\AIProject\\AItrains\\checkpoints\\vgfp_stage2_copy\\backups\\backup_step_00650.safetensors",
+      "name": "backup_step_00650.safetensors",
+      "val_loss": 1.08291,
+      "tok_acc": 79.455,
+      "exact_name_pct": 59.891,
+      "pos_emit_pct": 91.984,
+      "void_clean_pct": 100.0,
+      "probe_hits": 8,
+      "probe_total": 9,
+      "probes": {
+        "School_Ex": [
+          "User",
+          "school",
+          "math"
+        ],
+        "Jensen_NoDot": [
+          "Nvidia",
+          "CEO",
+          "best CE",
+          "Jensen Huang"
+        ],
+        "Claude_Code": [
+          "coding",
+          "Claude",
+          "AI"
+        ],
+        "Void_Chat": []
+      },
+      "frozen_drift": 0.0
+    },
+    {
+      "ckpt": "C:\\AIProject\\AItrains\\checkpoints\\vgfp_stage2_copy\\backups\\backup_step_00620.safetensors",
+      "name": "backup_step_00620.safetensors",
+      "val_loss": 1.08818,
+      "tok_acc": 79.273,
+      "exact_name_pct": 59.837,
+      "pos_emit_pct": 91.902,
+      "void_clean_pct": 100.0,
+      "probe_hits": 8,
+      "probe_total": 9,
+      "probes": {
+        "School_Ex": [
+          "User",
+          "school",
+          "math"
+        ],
+        "Jensen_NoDot": [
+          "Nvidia",
+          "CEO",
+          "best CE",
+          "Jensen Huang"
+        ],
+        "Claude_Code": [
+          "coding",
+          "Claude",
+          "AI"
+        ],
+        "Void_Chat": []
+      },
+      "frozen_drift": 0.0
+    },
+    {
+      "ckpt": "C:\\AIProject\\AItrains\\checkpoints\\vgfp_stage2_copy\\backups\\backup_step_00590.safetensors",
+      "name": "backup_step_00590.safetensors",
+      "val_loss": 1.09129,
+      "tok_acc": 79.129,
+      "exact_name_pct": 59.864,
+      "pos_emit_pct": 91.821,
+      "void_clean_pct": 100.0,
+      "probe_hits": 8,
+      "probe_total": 9,
+      "probes": {
+        "School_Ex": [
+          "User",
+          "school",
+          "math"
+        ],
+        "Jensen_NoDot": [
+          "Nvidia",
+          "CEO",
+          "best CE",
+          "Jensen Huang"
+        ],
+        "Claude_Code": [
+          "coding",
+          "Claude",
+          "AI"
+        ],
+        "Void_Chat": []
+      },
+      "frozen_drift": 0.0
+    },
+    {
+      "ckpt": "C:\\AIProject\\AItrains\\checkpoints\\vgfp_stage2_copy\\backups\\backup_step_00560.safetensors",
+      "name": "backup_step_00560.safetensors",
+      "val_loss": 1.09946,
+      "tok_acc": 78.938,
+      "exact_name_pct": 59.891,
+      "pos_emit_pct": 92.609,
+      "void_clean_pct": 100.0,
+      "probe_hits": 8,
+      "probe_total": 9,
+      "probes": {
+        "School_Ex": [
+          "User",
+          "school",
+          "study",
+          "math"
+        ],
+        "Jensen_NoDot": [
+          "Nvidia",
+          "CEO",
+          "best CEO",
+          "Jensen Huang"
+        ],
+        "Claude_Code": [
+          "coding",
+          "Claude is",
+          "AI"
+        ],
+        "Void_Chat": []
+      },
+      "frozen_drift": 0.0
+    },
+    {
+      "ckpt": "C:\\AIProject\\AItrains\\checkpoints\\vgfp_stage2_copy\\milestone_step_00600.safetensors",
+      "name": "milestone_step_00600.safetensors",
+      "val_loss": 1.09053,
+      "tok_acc": 79.083,
+      "exact_name_pct": 59.62,
+      "pos_emit_pct": 91.766,
+      "void_clean_pct": 100.0,
+      "probe_hits": 7,
+      "probe_total": 9,
+      "probes": {
+        "School_Ex": [
+          "User",
+          "school",
+          "math"
+        ],
+        "Jensen_NoDot": [
+          "Nvidia",
+          "CEO",
+          "best CE",
+          "Jensen Huang"
+        ],
+        "Claude_Code": [
+          "coding",
+          "Claude is",
+          "AI"
+        ],
+        "Void_Chat": []
+      },
+      "frozen_drift": 0.0
+    },
+    {
+      "ckpt": "C:\\AIProject\\AItrains\\checkpoints\\vgfp_stage2_copy\\backups\\backup_step_00640.safetensors",
+      "name": "backup_step_00640.safetensors",
+      "val_loss": 1.08489,
+      "tok_acc": 79.237,
+      "exact_name_pct": 59.538,
+      "pos_emit_pct": 91.386,
+      "void_clean_pct": 100.0,
+      "probe_hits": 7,
+      "probe_total": 9,
+      "probes": {
+        "School_Ex": [
+          "User",
+          "school",
+          "math"
+        ],
+        "Jensen_NoDot": [
+          "Nvidia",
+          "CEO",
+          "best CE",
+          "Jensen Huang"
+        ],
+        "Claude_Code": [
+          "coding",
+          "Claude is",
+          "AI"
+        ],
+        "Void_Chat": []
+      },
+      "frozen_drift": 0.0
+    },
+    {
+      "ckpt": "C:\\AIProject\\AItrains\\checkpoints\\vgfp_stage2_copy\\backups\\backup_step_00580.safetensors",
+      "name": "backup_step_00580.safetensors",
+      "val_loss": 1.09364,
+      "tok_acc": 78.984,
+      "exact_name_pct": 59.647,
+      "pos_emit_pct": 91.413,
+      "void_clean_pct": 100.0,
+      "probe_hits": 8,
+      "probe_total": 9,
+      "probes": {
+        "School_Ex": [
+          "User",
+          "school",
+          "math"
+        ],
+        "Jensen_NoDot": [
+          "Nvidia",
+          "CEO",
+          "best CE",
+          "Jensen Huang"
+        ],
+        "Claude_Code": [
+          "coding",
+          "Claude",
+          "AI"
+        ],
+        "Void_Chat": []
+      },
+      "frozen_drift": 0.0
+    },
+    {
+      "ckpt": "C:\\AIProject\\AItrains\\checkpoints\\vgfp_stage2_copy\\backups\\backup_step_00570.safetensors",
+      "name": "backup_step_00570.safetensors",
+      "val_loss": 1.09664,
+      "tok_acc": 78.92,
+      "exact_name_pct": 59.62,
+      "pos_emit_pct": 91.413,
+      "void_clean_pct": 100.0,
+      "probe_hits": 7,
+      "probe_total": 9,
+      "probes": {
+        "School_Ex": [
+          "User",
+          "school",
+          "math"
+        ],
+        "Jensen_NoDot": [
+          "Nvidia",
+          "CEO",
+          "best CEO",
+          "Jensen Huang"
+        ],
+        "Claude_Code": [
+          "coding",
+          "Claude is",
+          "AI"
+        ],
+        "Void_Chat": []
+      },
+      "frozen_drift": 0.0
+    },
+    {
+      "ckpt": "C:\\AIProject\\AItrains\\checkpoints\\vgfp_stage2_copy\\backups\\backup_step_00630.safetensors",
+      "name": "backup_step_00630.safetensors",
+      "val_loss": 1.08671,
+      "tok_acc": 79.156,
+      "exact_name_pct": 59.375,
+      "pos_emit_pct": 90.978,
+      "void_clean_pct": 100.0,
+      "probe_hits": 8,
+      "probe_total": 9,
+      "probes": {
+        "School_Ex": [
+          "User",
+          "school",
+          "math"
+        ],
+        "Jensen_NoDot": [
+          "Nvidia",
+          "CEO",
+          "best CE",
+          "Jensen Huang"
+        ],
+        "Claude_Code": [
+          "coding",
+          "Claude",
+          "AI"
+        ],
+        "Void_Chat": []
+      },
+      "frozen_drift": 0.0
+    },
+    {
+      "ckpt": "C:\\AIProject\\AItrains\\checkpoints\\vgfp_stage2_copy\\milestone_step_00400.safetensors",
+      "name": "milestone_step_00400.safetensors",
+      "val_loss": 1.1532,
+      "tok_acc": 77.752,
+      "exact_name_pct": 57.69,
+      "pos_emit_pct": 90.788,
+      "void_clean_pct": 100.0,
+      "probe_hits": 8,
+      "probe_total": 9,
+      "probes": {
+        "School_Ex": [
+          "User",
+          "school",
+          "study",
+          "math, eng"
+        ],
+        "Jensen_NoDot": [
+          "Nvidia",
+          "CEO",
+          "best CEO",
+          "Jensen Huang"
+        ],
+        "Claude_Code": [
+          "coding",
+          "Claude is",
+          "AI"
+        ],
+        "Void_Chat": []
+      },
+      "frozen_drift": 0.0
+    },
+    {
+      "ckpt": "C:\\AIProject\\AItrains\\checkpoints\\vgfp_stage2_copy\\milestone_step_00200.safetensors",
+      "name": "milestone_step_00200.safetensors",
+      "val_loss": 1.30019,
+      "tok_acc": 75.161,
+      "exact_name_pct": 55.924,
+      "pos_emit_pct": 90.462,
+      "void_clean_pct": 99.0,
+      "probe_hits": 8,
+      "probe_total": 9,
+      "probes": {
+        "School_Ex": [
+          "User",
+          "school",
+          "math, eng"
+        ],
+        "Jensen_NoDot": [
+          "Nvidia",
+          "CEO",
+          "best CE",
+          "Jensen Huang",
+          "One"
+        ],
+        "Claude_Code": [
+          "Claude",
+          "coding",
+          "AI"
+        ],
+        "Void_Chat": [
+          "friend"
+        ]
+      },
+      "frozen_drift": 0.0
+    }
+  ],
+  "stage2_winner": {
+    "ckpt": "C:\\AIProject\\AItrains\\checkpoints\\vgfp_stage2_copy\\backups\\backup_step_00690.safetensors",
+    "name": "backup_step_00690.safetensors",
+    "val_loss": 1.08164,
+    "tok_acc": 79.618,
+    "exact_name_pct": 60.245,
+    "pos_emit_pct": 91.902,
+    "void_clean_pct": 100.0,
+    "probe_hits": 8,
+    "probe_total": 9,
+    "probes": {
+      "School_Ex": [
+        "User",
+        "school",
+        "math"
+      ],
+      "Jensen_NoDot": [
+        "Nvidia",
+        "CEO",
+        "best CE",
+        "Jensen Huang"
+      ],
+      "Claude_Code": [
+        "coding",
+        "Claude",
+        "AI"
+      ],
+      "Void_Chat": []
+    },
+    "frozen_drift": 0.0
+  },
+  "voidnums_scattered_invariance_verified": true,
+  "multi_turn_verification": [
+    {
+      "text": "23-11-2026. One of the best CEO of Nvidia is Jensen Huang",
+      "matched_existing": [],
+      "newly_named_and_appended": [
+        [
+          1,
+          "Nvidia"
+        ],
+        [
+          2,
+          "CEO"
+        ],
+        [
+          3,
+          "Jensen Huang"
+        ]
+      ],
+      "active_slots_decoded_by_part2": 9,
+      "bank_size": 4
+    },
+    {
+      "text": "28-11-2026. Actually Claude is keep on track with being the best AI for coding",
+      "matched_existing": [],
+      "newly_named_and_appended": [
+        [
+          4,
+          "coding"
+        ],
+        [
+          5,
+          "Claude"
+        ],
+        [
+          6,
+          "AI"
+        ]
+      ],
+      "active_slots_decoded_by_part2": 5,
+      "bank_size": 7
+    },
+    {
+      "text": "29-11-2026. Nvidia is expanding AI chips for coding tools",
+      "matched_existing": [
+        [
+          6,
+          "AI"
+        ],
+        [
+          1,
+          "Nvidia"
+        ]
+      ],
+      "newly_named_and_appended": [
+        [
+          7,
+          "tool"
+        ]
+      ],
+      "active_slots_decoded_by_part2": 1,
+      "bank_size": 8
+    },
+    {
+      "text": "04-12-2026. User going to school, the study is gonna be hard, just something bored like math, english",
+      "matched_existing": [],
+      "newly_named_and_appended": [
+        [
+          8,
+          "User"
+        ],
+        [
+          9,
+          "school"
+        ],
+        [
+          10,
+          "math"
+        ]
+      ],
+      "active_slots_decoded_by_part2": 5,
+      "bank_size": 11
+    },
+    {
+      "text": "05-12-2026. Hey friend, I am doing great, thanks!",
+      "matched_existing": [],
+      "newly_named_and_appended": [],
+      "active_slots_decoded_by_part2": 1,
+      "bank_size": 11
+    },
+    {
+      "text": "10-12-2026. Good morning bro, thanks a lot!",
+      "matched_existing": [],
+      "newly_named_and_appended": [],
+      "active_slots_decoded_by_part2": 0,
+      "bank_size": 11
+    }
+  ],
+  "final_bank_entries": [
+    [
+      0,
+      "new-word"
+    ],
+    [
+      1,
+      "Nvidia"
+    ],
+    [
+      2,
+      "CEO"
+    ],
+    [
+      3,
+      "Jensen Huang"
+    ],
+    [
+      4,
+      "coding"
+    ],
+    [
+      5,
+      "Claude"
+    ],
+    [
+      6,
+      "AI"
+    ],
+    [
+      7,
+      "tool"
+    ],
+    [
+      8,
+      "User"
+    ],
+    [
+      9,
+      "school"
+    ],
+    [
+      10,
+      "math"
+    ]
+  ]
+}

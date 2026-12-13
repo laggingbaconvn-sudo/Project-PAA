@@ -1,35 +1,18 @@
 # -*- coding: utf-8 -*-
-"""
-Alias module so both `from LinkingEngine.linktaker import linktaker`
-and `import LinkingEngine.linktaker` work seamlessly.
-"""
+"""LinkingEngine/linktaker.py backward compatibility shim."""
+import importlib
+import sys
 
-from .exceptions import (
-    LinkingError,
-    RequiredFocusedNodeError,
-    CrossDomainUsurpationError,
-    NodeNotFoundError,
-    StorageLinkingError,
-)
-from .link_taker import (
-    LinkTaker,
-    linktaker,
-    MAX_FOCUSED_HISTORY,
-    MAX_LINKS_PER_NODE,
-    DEFAULT_HISTORY_FILE,
-    RECLUSTER_THRESHOLD,
-)
+_impl = importlib.import_module("tier2_domain_logic.linking.linktaker")
+for _k, _v in _impl.__dict__.items():
+    if not (_k.startswith("__") and _k.endswith("__")):
+        globals()[_k] = _v
 
-__all__ = [
-    "LinkTaker",
-    "linktaker",
-    "LinkingError",
-    "RequiredFocusedNodeError",
-    "CrossDomainUsurpationError",
-    "NodeNotFoundError",
-    "StorageLinkingError",
-    "MAX_FOCUSED_HISTORY",
-    "MAX_LINKS_PER_NODE",
-    "DEFAULT_HISTORY_FILE",
-    "RECLUSTER_THRESHOLD",
-]
+class _LinktakerShim(sys.modules[__name__].__class__):
+    def __getattr__(self, name):
+        return getattr(_impl, name)
+    def __setattr__(self, name, value):
+        super().__setattr__(name, value)
+        setattr(_impl, name, value)
+
+sys.modules[__name__].__class__ = _LinktakerShim

@@ -1,41 +1,18 @@
 # -*- coding: utf-8 -*-
-"""
-LinkingEngine / exceptions.py — Hệ thống biệt lệ (Exceptions) cho LinkingEngine
+"""LinkingEngine/exceptions.py backward compatibility shim."""
+import importlib
+import sys
 
-Tập trung toàn bộ Exception của LinkingEngine vào một file riêng biệt,
-chuẩn hóa các mã lỗi và thông điệp nghiệp vụ.
-"""
+_impl = importlib.import_module("tier2_domain_logic.linking.exceptions")
+for _k, _v in _impl.__dict__.items():
+    if not (_k.startswith("__") and _k.endswith("__")):
+        globals()[_k] = _v
 
+class _ExceptionsShim(sys.modules[__name__].__class__):
+    def __getattr__(self, name):
+        return getattr(_impl, name)
+    def __setattr__(self, name, value):
+        super().__setattr__(name, value)
+        setattr(_impl, name, value)
 
-class LinkingError(Exception):
-    """Lỗi nghiệp vụ cơ sở phát sinh từ LinkingEngine."""
-    pass
-
-
-class RequiredFocusedNodeError(LinkingError):
-    """Ném ra khi một thao tác (như autolink) bắt buộc phải thực thi trên Focused Node."""
-    pass
-
-
-class CrossDomainUsurpationError(LinkingError):
-    """Ném ra khi một Branch cố tình đảo chính lật đổ Focused Node của Domain khác."""
-    pass
-
-
-class NodeNotFoundError(LinkingError):
-    """Ném ra khi node yêu cầu không tồn tại trong candidate_pool hoặc storage."""
-    pass
-
-
-class StorageLinkingError(LinkingError):
-    """Ném ra khi gặp sự cố đọc/ghi dữ liệu liên kết từ storage."""
-    pass
-
-
-__all__ = [
-    "LinkingError",
-    "RequiredFocusedNodeError",
-    "CrossDomainUsurpationError",
-    "NodeNotFoundError",
-    "StorageLinkingError",
-]
+sys.modules[__name__].__class__ = _ExceptionsShim

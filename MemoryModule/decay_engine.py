@@ -1,140 +1,18 @@
 # -*- coding: utf-8 -*-
-"""
-MemoryModule/decay_engine.py — Ebbinghaus Decay & Life-Cycle System for Project PPA
+"""MemoryModule/decay_engine.py backward compatibility shim."""
+import importlib
+import sys
 
-Implements:
-  1. Ebbinghaus Forgetting Curve with adaptive retention parameter λ ∈ [0.0, 1.0]
-     - λ = 0.0: Incognito / Private Mode (Immediate rapid forgetting)
-     - 0.0 < λ < 1.0: Natural human forgetting (Normal Mode)
-     - λ = 1.0: Sponge / Deep Study Mode (Zero decay, permanent retention)
-  2. Immutable Anchor Protection: importance <= -1000 never decays
-  3. Non-linear reinforcement upon recall / user mention
-  4. 5-minute background sweep cycle (Garbage Collection & sync with Indexer)
-"""
+_impl = importlib.import_module("tier2_domain_logic.memory.decay_engine")
+for _k, _v in _impl.__dict__.items():
+    if not (_k.startswith("__") and _k.endswith("__")):
+        globals()[_k] = _v
 
-import logging
-import os
-import threading
-import time
-from typing import Callable, Dict, Optional
+class _DecayEngineShim(sys.modules[__name__].__class__):
+    def __getattr__(self, name):
+        return getattr(_impl, name)
+    def __setattr__(self, name, value):
+        super().__setattr__(name, value)
+        setattr(_impl, name, value)
 
-from MemoryModule.indexer import indexer
-from MemoryModule.storage import storage
-
-logger = logging.getLogger("decay_engine")
-
-
-class DecayEngine:
-    def __init__(
-        self,
-        base_decay: float = 0.05,
-        retention_lambda: float = 0.5,
-        sweep_interval: int = 300,  # 5 minutes in seconds
-        on_cleanup_callback: Optional[Callable[[int], None]] = None,
-    ):
-        self.base_decay = float(base_decay)
-        self.retention_lambda = max(0.0, min(1.0, float(retention_lambda)))
-        self.sweep_interval = sweep_interval
-        self.on_cleanup_callback = on_cleanup_callback
-
-        self._running = False
-        self._thread: Optional[threading.Thread] = None
-
-    def set_lambda(self, new_lambda: float) -> float:
-        """Cập nhật hệ số lưu giữ λ (0.0 đến 1.0)."""
-        self.retention_lambda = max(0.0, min(1.0, float(new_lambda)))
-        logger.info("Retention parameter lambda set to %.2f", self.retention_lambda)
-        return self.retention_lambda
-
-    def reinforce(self, node_id: str, boost_factor: float = 1.3) -> Optional[float]:
-        """Tăng điểm phi tuyến tính khi ký ức được truy cập hoặc tái xác nhận."""
-        node = storage.read_node(node_id)
-        if not node:
-            return None
-
-        current_imp = node.get("importance", 10.0)
-        if current_imp <= -1000:
-            return current_imp  # Immutable anchor
-
-        access_count = node.get("access_count", 1)
-        momentum = 1.0 + (0.1 * min(access_count, 10))
-        new_imp = round(current_imp * boost_factor * momentum, 2)
-
-        node["importance"] = new_imp
-        storage.update_node(node)
-        return new_imp
-
-    def sweep_once(self) -> Dict[str, int]:
-        """
-        Quét 1 vòng phân rã Ebbinghaus trên toàn bộ các node phẳng.
-        Đồng bộ rút ID khỏi indexer khi file bị xóa.
-        """
-        effective_decay = self.base_decay * (1.0 - self.retention_lambda)
-        if self.retention_lambda >= 1.0:
-            return {"scanned": 0, "decayed": 0, "purged": 0}
-
-        scanned = 0
-        decayed = 0
-        purged = 0
-
-        all_nodes = storage.list_nodes()
-        for node in all_nodes:
-            nid = node.get("id")
-            if not nid:
-                continue
-
-            scanned += 1
-            imp = float(node.get("importance", 10.0))
-
-            # Ký ức bất tử (-1000) không bao giờ bị phân rã
-            if imp <= -1000:
-                continue
-
-            new_imp = imp - (imp * effective_decay)
-            decayed += 1
-
-            if new_imp <= 0.05:
-                # 1. Xóa file vật lý qua storage (tự động kích hoạt on_delete_callback để rút khỏi Inverted Index)
-                deleted = storage.delete_node(nid)
-                if deleted:
-                    purged += 1
-                    logger.info("Purged expired memory node [%s]", nid)
-            else:
-                node["importance"] = round(new_imp, 3)
-                storage.update_node(node)
-
-        if purged > 0 and self.on_cleanup_callback:
-            try:
-                self.on_cleanup_callback(purged)
-            except Exception as e:
-                logger.error("Callback on_cleanup error: %s", e)
-
-        return {"scanned": scanned, "decayed": decayed, "purged": purged}
-
-    def start_background(self) -> None:
-        """Bật luồng chạy ngầm quét dọn mỗi 5 phút."""
-        if self._running:
-            return
-        self._running = True
-
-        def _worker():
-            logger.info("DecayEngine background worker started (interval: %ds).", self.sweep_interval)
-            while self._running:
-                for _ in range(self.sweep_interval):
-                    if not self._running:
-                        break
-                    time.sleep(1)
-                if self._running:
-                    self.sweep_once()
-
-        self._thread = threading.Thread(target=_worker, daemon=True)
-        self._thread.start()
-
-    def stop_background(self) -> None:
-        """Dừng luồng background an toàn."""
-        self._running = False
-        if self._thread:
-            self._thread.join(timeout=2)
-
-
-decay_engine = DecayEngine()
+sys.modules[__name__].__class__ = _DecayEngineShim
